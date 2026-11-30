@@ -4,7 +4,7 @@
  * Allows the frontend to run 100% serverless against Supabase Cloud.
  */
 
-import { getSupabase } from '../lib/supabase'
+import { getSupabase, createSignupClient } from '../lib/supabase'
 
 // Staff names come from public.users (readable by every staff member).
 // Names are cached for a short time to avoid re-reading them on every call.
@@ -614,12 +614,14 @@ export const supabaseDataService = {
     const supabase = getSupabase()
     if (!supabase) return []
     try {
-      const { data, error } = await supabase
+      const { data: rows, error } = await supabase
         .from('users')
-        .select('id, name, email, role, department, staff_id')
+        .select('id, name, email, role, department, staff_id, auth_id')
         .order('name', { ascending: true })
       if (error) throw error
-      if (!data) return []
+      if (!rows) return []
+      // has_login: linked to a Supabase Auth (sign-in) account. The auth id itself is not passed on.
+      const data = rows.map(({ auth_id, ...u }) => ({ ...u, has_login: !!auth_id }))
       const q = (query || '').trim().toLowerCase()
       if (!q) return data
       return data.filter(u =>
@@ -661,7 +663,45 @@ export const supabaseDataService = {
       .select('id, name, email, role, department, staff_id')
       .single()
     if (error) throw error
+    if (userData.password) {
+      const login = await this.createLoginAccount({ ...payload, password: userData.password })
+      return { ...data, login }
+    }
     return data
+  },
+
+  // Creates the person's Supabase Auth (sign-in) account. The profile row with
+  // the same email already exists, so the database links them and the person
+  // keeps the role the admin chose. Returns 'active' (can sign in now),
+  // 'confirm_email' (Supabase sent a confirmation email) or 'exists'.
+  async createLoginAccount({ email, password, name, department, staff_id }) {
+    const client = createSignupClient()
+    if (!client) throw new Error('Supabase is not configured')
+    if (!password || password.length < 8) throw new Error('The password must be at least 8 characters.')
+    const { data, error } = await client.auth.signUp({
+      email: (email || '').trim().toLowerCase(),
+      password,
+      options: {
+        data: { name: name || '', department: department || '', staff_id: staff_id || '' },
+        emailRedirectTo: window.location.origin
+      }
+    })
+    if (error) {
+      if (/rate limit/i.test(error.message)) {
+        throw new Error('Supabase is limiting how many confirmation emails it sends. Wait a while and try again, or set up your own email (SMTP) in Supabase.')
+      }
+      if (/signups? not allowed|disabled/i.test(error.message)) {
+        throw new Error('New sign-ups are switched off in Supabase (Authentication → Sign In / Providers). Turn on "Allow new users to sign up" to create accounts here.')
+      }
+      throw error
+    }
+    nameCache.at = 0
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) return 'exists'
+    if (data?.session) {
+      await client.auth.signOut().catch(() => {})
+      return 'active'
+    }
+    return 'confirm_email'
   },
 
   async updateUser(id, changes) {
