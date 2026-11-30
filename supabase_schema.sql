@@ -833,6 +833,14 @@ SELECT setval('public.movement_request_ref_seq',
 
 
 -- =============================================================================
--- 8. FIRST ADMINISTRATOR (run once, manually, after you sign up and confirm)
+-- 8. REFRESH THE DATA API
+--    Supabase's Data API caches the table structure. Tell it to reload so new
+--    columns (e.g. transport_tasks.vehicle_number) are usable immediately.
+-- =============================================================================
+NOTIFY pgrst, 'reload schema';
+
+
+-- =============================================================================
+-- 9. FIRST ADMINISTRATOR (run once, manually, after you sign up and confirm)
 -- =============================================================================
 -- UPDATE public.users SET role = 'admin' WHERE email = 'you@yourbank.com';

@@ -736,7 +736,11 @@ export const supabaseDataService = {
 
     // The vehicle_number column is added by the latest supabase_schema.sql.
     if (error && error.message?.includes('vehicle_number')) {
-      throw new Error('The database needs an update for the vehicle number field: run supabase_schema.sql again in the Supabase SQL Editor.')
+      throw new Error(
+        /schema cache/i.test(error.message)
+          ? "Supabase has not loaded the new vehicle number column yet. In the Supabase SQL Editor run: NOTIFY pgrst, 'reload schema';  then try again."
+          : 'The database needs an update for the vehicle number field: run supabase_schema.sql in the Supabase SQL Editor.'
+      )
     }
 
     // Fallback if driver_name or assigned_officer_name columns don't exist yet in Supabase schema
