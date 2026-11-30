@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, XCircle, Truck, Server, ChevronRight, Hourglass, Printer } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, XCircle, Truck, Server, ChevronRight, Hourglass, Download } from 'lucide-react'
+import { downloadMovementFormPdf } from '../utils/formPdf'
 import api from '../api/client'
 import { useAuth, errorText } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -100,6 +101,28 @@ function ActionPanel({ request, user, onDone }) {
   )
 }
 
+function DownloadFormButton({ request }) {
+  const { user } = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      await downloadMovementFormPdf(request, user?.name)
+    } catch (err) {
+      console.error(err)
+      toast.error('The PDF could not be created. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button type="button" className="btn-secondary self-start" onClick={run} disabled={busy}>
+      <Download className="h-4 w-4" aria-hidden="true" /> {busy ? 'Preparing PDF…' : 'Download form (PDF)'}
+    </button>
+  )
+}
+
 const TABS = [
   { key: 'details', label: 'Details' },
   { key: 'form', label: 'Official form' },
@@ -160,11 +183,7 @@ export default function RequestDetailPage() {
               {request.requester_department ? ` · ${request.requester_department}` : ''} · {formatDateTime(request.created_at)}
             </p>
           </div>
-          {request.status === 'closed' && (
-            <button type="button" className="btn-secondary self-start" onClick={() => { setTab('form'); setTimeout(() => window.print(), 150) }}>
-              <Printer className="h-4 w-4" aria-hidden="true" /> Print form
-            </button>
-          )}
+          <DownloadFormButton request={request} />
         </div>
       </div>
 
@@ -247,7 +266,7 @@ export default function RequestDetailPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-slate-900">{isItMove ? 'IT' : 'Transport'}: {statusLabel(task.status)}</p>
                   <p className="truncate text-sm text-slate-500">
-                    {[task.assigned_officer_name, task.vehicle_details, task.scheduled_date && formatDate(task.scheduled_date)].filter(Boolean).join(' · ') || 'Not scheduled yet'}
+                    {[task.assigned_officer_name, [task.vehicle_details, task.vehicle_number].filter(Boolean).join(' '), task.scheduled_date && formatDate(task.scheduled_date)].filter(Boolean).join(' · ') || 'Not scheduled yet'}
                   </p>
                 </div>
                 <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />

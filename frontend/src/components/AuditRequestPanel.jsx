@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ExternalLink, FileSpreadsheet, Truck, Server } from 'lucide-react'
+import { X, ExternalLink, FileSpreadsheet, Truck, Server, Download } from 'lucide-react'
 import StatusBadge from './StatusBadge'
 import ActivityLog from './ActivityLog'
 import { PriorityTag } from './RequestList'
@@ -9,6 +9,7 @@ import { computeTurnaround, formatSpan, SLOW_MS } from '../lib/turnaround'
 import { statusLabel } from '../lib/workflow'
 import { calculateStageDurations } from '../utils/slaAnalytics'
 import { exportSingleRequestAuditToExcel } from '../utils/excelExporter'
+import { downloadMovementFormPdf } from '../utils/formPdf'
 
 function Fact({ label, children }) {
   return (
@@ -135,7 +136,8 @@ export default function AuditRequestPanel({ request: r, user, onClose }) {
               <dl className="mt-3 grid grid-cols-2 gap-3">
                 <Fact label="Officer">{task.assigned_officer_name}</Fact>
                 <Fact label="Scheduled">{task.scheduled_date ? formatDate(task.scheduled_date) : null}</Fact>
-                <Fact label={isIt ? 'Carrier' : 'Vehicle'}>{task.vehicle_details}</Fact>
+                <Fact label={isIt ? 'Carrier / vehicle' : 'Vehicle details'}>{task.vehicle_details}</Fact>
+                <Fact label="Vehicle number">{task.vehicle_number}</Fact>
                 <Fact label="Driver / contractor">{task.driver_name || task.vendor_name}</Fact>
                 <Fact label="Delivered">{task.completed_at ? formatDateTime(task.completed_at) : null}</Fact>
                 <Fact label="Delivery notes">{task.completion_notes}</Fact>
@@ -176,6 +178,9 @@ export default function AuditRequestPanel({ request: r, user, onClose }) {
         <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-5 py-3 sm:flex-row sm:justify-end sm:px-6">
           <button type="button" onClick={exportExcel} className="btn-secondary">
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" /> Export to Excel
+          </button>
+          <button type="button" onClick={() => downloadMovementFormPdf(r, user?.name).catch((e) => console.error(e))} className="btn-secondary">
+            <Download className="h-4 w-4" aria-hidden="true" /> Form (PDF)
           </button>
           <Link to={`/requests/${r.id}`} className="btn-primary">
             <ExternalLink className="h-4 w-4" aria-hidden="true" /> Open full request

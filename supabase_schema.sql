@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS public.transport_tasks (
   assigned_officer_id BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
   assigned_officer_name TEXT,
   vehicle_details TEXT,
+  vehicle_number TEXT,
   driver_type TEXT DEFAULT 'internal',
   driver_name TEXT,
   vendor_name TEXT,
@@ -181,6 +182,7 @@ ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS rejected_at TIMEST
 
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS fulfillment_type TEXT NOT NULL DEFAULT 'transport';
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS assigned_officer_name TEXT;
+ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS vehicle_number TEXT;
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS driver_type TEXT DEFAULT 'internal';
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS driver_name TEXT;
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS vendor_name TEXT;

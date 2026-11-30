@@ -27,6 +27,7 @@ function AssignForm({ task, user, onDone }) {
   const [form, setForm] = useState({
     assigned_officer_id: task.assigned_officer_id ? String(task.assigned_officer_id) : '',
     vehicle_details: task.vehicle_details || '',
+    vehicle_number: task.vehicle_number || '',
     driver_name: task.driver_name || '',
     scheduled_date: task.scheduled_date || todayISO(),
     assessment_notes: task.assessment_notes || ''
@@ -52,6 +53,7 @@ function AssignForm({ task, user, onDone }) {
     const officer = officers.find((o) => String(o.id) === form.assigned_officer_id)
     if (!officer) return toast.error('Choose the officer who will do the move.')
     if (!form.vehicle_details.trim()) return toast.error(itTask ? 'Describe how the equipment will be carried.' : 'Enter the vehicle details.')
+    if (!itTask && !form.vehicle_number.trim()) return toast.error('Enter the vehicle number (registration).')
     setBusy(true)
     try {
       await api.post(`/transport/${task.id}/assign`, {
@@ -89,8 +91,24 @@ function AssignForm({ task, user, onDone }) {
           <input id="date" type="date" className="input-field" value={form.scheduled_date} onChange={set('scheduled_date')} required />
         </div>
         <div>
-          <label className="label" htmlFor="vehicle">{itTask ? 'Carrier / vehicle' : 'Vehicle'}</label>
-          <input id="vehicle" className="input-field" value={form.vehicle_details} onChange={set('vehicle_details')} placeholder={itTask ? 'e.g. IT van GT-4410-22' : 'e.g. Isuzu NPR GR-2231-21'} required />
+          <label className="label" htmlFor="vehicle">{itTask ? 'Carrier / vehicle details' : 'Vehicle details'}</label>
+          <input id="vehicle" className="input-field" value={form.vehicle_details} onChange={set('vehicle_details')} placeholder={itTask ? 'e.g. IT van, padded server caddy' : 'e.g. Toyota Hiace, white'} required />
+          <p className="hint">Make, model or type of vehicle.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="vehicle-number">
+            Vehicle number {itTask && <span className="font-normal text-slate-400">(optional)</span>}
+          </label>
+          <input
+            id="vehicle-number"
+            className="input-field font-mono uppercase"
+            value={form.vehicle_number}
+            onChange={set('vehicle_number')}
+            placeholder="e.g. GT-1234-20"
+            required={!itTask}
+            autoComplete="off"
+          />
+          <p className="hint">Registration number on the number plate.</p>
         </div>
         <div>
           <label className="label" htmlFor="driver">Driver or contractor <span className="font-normal text-slate-400">(optional)</span></label>
@@ -272,7 +290,8 @@ export default function TransportDetailPage() {
             <dl className="mt-4 grid grid-cols-2 gap-4">
               <Field label="Officer">{task.assigned_officer_name}</Field>
               <Field label="Date">{task.scheduled_date ? formatDate(task.scheduled_date) : null}</Field>
-              <Field label={itTask ? 'Carrier' : 'Vehicle'}>{task.vehicle_details}</Field>
+              <Field label={itTask ? 'Carrier / vehicle' : 'Vehicle details'}>{task.vehicle_details}</Field>
+              <Field label="Vehicle number"><span className="font-mono">{task.vehicle_number}</span></Field>
               <Field label="Driver / contractor">{task.driver_name || task.vendor_name}</Field>
               {task.assessment_notes && <div className="col-span-2"><Field label="Handling notes">{task.assessment_notes}</Field></div>}
               {task.transport_started_name && <Field label="Picked up by">{task.transport_started_name}</Field>}

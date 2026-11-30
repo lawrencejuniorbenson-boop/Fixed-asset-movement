@@ -122,6 +122,7 @@ export function exportSingleRequestAuditToExcel(request, analytics, enrichedLogs
     { 'Attribute': 'Purpose of Relocation', 'Value': request.purpose || '—' },
     { 'Attribute': 'Asset Items Count', 'Value': (request.items || []).length },
     { 'Attribute': 'Transport Vehicle Details', 'Value': request.transport_task?.vehicle_details || 'Pending assignment' },
+    { 'Attribute': 'Vehicle Number', 'Value': request.transport_task?.vehicle_number || 'Pending assignment' },
     { 'Attribute': 'Allocated Driver / Vendor', 'Value': request.transport_task?.driver_name || 'Pending assignment' },
     { 'Attribute': 'Report Exported By (Admin)', 'Value': `${adminUser.name || 'System Administrator'} (${adminUser.email || ''})` },
     { 'Attribute': 'Export Timestamp', 'Value': exportDateStr }
@@ -222,12 +223,13 @@ export function exportPeriodicAuditToExcel(requests = [], auditLogs = [], filter
       'Current Status': (r.status || '').replace(/_/g, ' ').toUpperCase(),
       'Total Turnaround Time (TAT)': totalTat,
       'Unit Head Review Date': formatExcelDateTime(r.head_approved_at),
-      'Asset Verification Date (AMA Pool)': formatExcelDateTime(r.ama_officer_approved_at),
-      'Final Authorization Date (AMA Pool)': formatExcelDateTime(r.ama_head_approved_at),
+      'AMA Verification & Authorization Date': formatExcelDateTime(r.ama_head_approved_at || r.ama_officer_approved_at),
       'Physical Relocation Handover Date': formatExcelDateTime(r.transport_task?.completed_at),
       'Register Closed Date (AMA Pool)': formatExcelDateTime(r.ama_closed_at),
       'Pick-up Location': r.present_location,
-      'Destination': r.new_location
+      'Destination': r.new_location,
+      'Vehicle Details': r.transport_task?.vehicle_details || '',
+      'Vehicle Number': r.transport_task?.vehicle_number || ''
     }
   })
 
