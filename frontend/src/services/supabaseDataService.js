@@ -721,6 +721,7 @@ export const supabaseDataService = {
       assigned_officer_id: numericOfficerId,
       assigned_officer_name: officerName,
       vehicle_details: assignData.vehicle_details?.trim() || null,
+      vehicle_number: assignData.vehicle_number?.trim().toUpperCase() || null,
       driver_name: driverName,
       scheduled_date: assignData.scheduled_date,
       assessment_notes: assignData.assessment_notes?.trim() || null,
@@ -732,6 +733,11 @@ export const supabaseDataService = {
       .from('transport_tasks')
       .update(payload)
       .eq('id', id)
+
+    // The vehicle_number column is added by the latest supabase_schema.sql.
+    if (error && error.message?.includes('vehicle_number')) {
+      throw new Error('The database needs an update for the vehicle number field: run supabase_schema.sql again in the Supabase SQL Editor.')
+    }
 
     // Fallback if driver_name or assigned_officer_name columns don't exist yet in Supabase schema
     if (error && (error.message?.includes('driver_') || error.message?.includes('assigned_officer_name'))) {
@@ -766,8 +772,8 @@ export const supabaseDataService = {
           performed_by: numericUserId,
           performed_by_name: user?.name || null,
           remarks: isIt
-            ? `Assigned: ${officerName}. Carrier/Equipment: ${assignData.vehicle_details || 'IT Transport Van'}${driverName ? ` • Driver/Courier: ${driverName}` : ''}. Date: ${assignData.scheduled_date}`
-            : `Assigned: ${officerName}. Vehicle: ${assignData.vehicle_details}${driverName ? ` • Driver: ${driverName}` : ''}. Date: ${assignData.scheduled_date}`
+            ? `Assigned: ${officerName}. Carrier: ${[assignData.vehicle_details, assignData.vehicle_number?.trim().toUpperCase()].filter(Boolean).join(' ') || 'not specified'}${driverName ? `. Driver/courier: ${driverName}` : ''}. Date: ${assignData.scheduled_date}`
+            : `Assigned: ${officerName}. Vehicle: ${[assignData.vehicle_details, assignData.vehicle_number?.trim().toUpperCase()].filter(Boolean).join(' ')}${driverName ? `. Driver: ${driverName}` : ''}. Date: ${assignData.scheduled_date}`
         })
       } catch (auditErr) {
         console.warn('[assignTransport audit log warning]', auditErr)

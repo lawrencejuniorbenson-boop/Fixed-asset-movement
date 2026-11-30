@@ -25,6 +25,7 @@ export default function TaskList({ tasks, empty = 'No moves here.' }) {
               <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />{formatDate(t.scheduled_date)}</span>
                 <span className="inline-flex items-center gap-1"><UserRound className="h-3.5 w-3.5" aria-hidden="true" />{t.assigned_officer_name || 'Not assigned'}</span>
+                {t.vehicle_number && <span className="font-mono">{t.vehicle_number}</span>}
                 <span>{(t.items || []).length} item{(t.items || []).length === 1 ? '' : 's'}</span>
               </div>
             </div>

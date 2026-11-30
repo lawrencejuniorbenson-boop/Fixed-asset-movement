@@ -1,11 +1,15 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { formatDate } from '../lib/format'
-import { Download, Lock, CheckCircle2, FileText } from 'lucide-react'
+import { Download } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
+import { downloadMovementFormPdf } from '../utils/formPdf'
 
 export default function MovementFormView({ request }) {
+  const { user } = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
   if (!request) return null
-
-  const isFlowCompleted = request.status === 'closed'
 
   const items = request.items || []
   // Keep 10 rows to mirror official physical document
@@ -18,49 +22,34 @@ export default function MovementFormView({ request }) {
     })
   }
 
-  const handleDownloadPdf = () => {
-    if (!isFlowCompleted) return
-    const prevTitle = document.title
-    document.title = `Official_Fixed_Asset_Movement_Form_${request.reference_no || 'Document'}`
-    window.print()
-    setTimeout(() => {
-      document.title = prevTitle
-    }, 1500)
+  const download = async () => {
+    setBusy(true)
+    try {
+      await downloadMovementFormPdf(request, user?.name)
+    } catch (err) {
+      console.error(err)
+      toast.error('The PDF could not be created. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden print:border-none print:shadow-none print:rounded-none">
       {/* Utility Bar */}
-      <div className="bg-slate-50 border-b border-slate-200 px-6 py-3 flex items-center justify-between print:hidden">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-blue-600" />
-          <span className="text-xs font-semibold text-blue-950 tracking-wide uppercase">
-            Official Movement Sheet
-          </span>
-          <span className="text-xs font-mono text-blue-700 font-medium">
-            &bull; Ref: {request.reference_no}
-          </span>
+      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
+        <div>
+          <p className="text-sm font-semibold text-navy-900">Official movement form</p>
+          <p className="text-xs text-slate-500">
+            {request.status === 'closed'
+              ? 'Completed. The PDF shows every approval.'
+              : 'Not complete yet. The PDF states its current status and leaves pending approvals blank.'}
+          </p>
         </div>
-
-        {isFlowCompleted ? (
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition"
-            title="Download Official Completed Movement Form as PDF"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-100" />
-            <span>Download Official Movement Form (PDF)</span>
-          </button>
-        ) : (
-          <div
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium"
-            title="Official Form download is unlocked once all approval, logistics transit, and register closure stages are complete."
-          >
-            <Lock className="w-3.5 h-3.5 text-amber-600" />
-            <span>Download Locked &bull; Available once request flow is completed</span>
-          </div>
-        )}
+        <button type="button" onClick={download} disabled={busy} className="btn-primary btn-sm self-start sm:self-auto">
+          <Download className="h-4 w-4" aria-hidden="true" />
+          {busy ? 'Preparing PDF…' : 'Download official movement form (PDF)'}
+        </button>
       </div>
 
       {/* The Printable Official Document Sheet */}
@@ -232,64 +221,31 @@ export default function MovementFormView({ request }) {
           </div>
         </div>
 
-        {/* Fulfillment Annex (Transport / IT) */}
+        {/* Fulfillment Annex (Transport / IT): recorded values only */}
         {request.transport_task && (
-          <div className="mt-8 pt-4 border-t border-dashed border-slate-200 text-xs text-slate-700 space-y-1.5 bg-blue-50/30 p-4 rounded-xl">
-            <div className="flex items-center justify-between">
-              <p className="font-semibold uppercase tracking-wider text-[11px] text-blue-950">
-                {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it'
-                  ? 'IT Infrastructure & Logistics Execution'
-                  : 'Transport & Logistics Execution'}
-              </p>
-              <span className="text-[10px] font-semibold text-blue-700 bg-blue-100/60 px-1.5 py-0.5 rounded border border-slate-200">
-                {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it'
-                  ? 'IT Systems Pool'
-                  : 'Transport Pool'}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-[11px] text-slate-600">
-              <div>
-                <span className="text-blue-700 font-medium block">Department Pool:</span>
-                <span className="font-semibold text-slate-900 block">
-                  {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it'
-                    ? 'IT Infrastructure & Systems'
-                    : 'Transport & Logistics'}
-                </span>
-              </div>
-              <div>
-                <span className="text-blue-700 font-medium block">
-                  {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'Transit Carrier / Protocol:' : 'Vehicle / Carrier:'}
-                </span>
-                <span className="font-semibold text-slate-900 block truncate" title={request.transport_task.vehicle_details}>
-                  {request.transport_task.vehicle_details || (request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'IT Designated Carrier' : 'Designated Pool Carrier')}
-                </span>
-              </div>
-              <div>
-                <span className="text-blue-700 font-medium block">
-                  {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'Technical Escort / Officer:' : 'Driver / Carrier:'}
-                </span>
-                <span className="font-semibold text-slate-900 block truncate" title={request.transport_task.driver_name}>
-                  {request.transport_task.driver_name || (request.transport_task.status === 'pending_assignment'
-                    ? (request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'Pending IT assignment' : 'Pending driver')
-                    : (request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'IT Infrastructure Escort' : 'Department Driver / Carrier'))}
-                </span>
-              </div>
-              <div>
-                <span className="text-blue-700 font-medium block">Relocation Date:</span>
-                <span className="font-semibold text-slate-900 block">
-                  {request.transport_task.scheduled_date || '—'}
-                </span>
-              </div>
+          <div className="mt-8 space-y-2 rounded-xl bg-slate-50 p-4 text-xs text-slate-700">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-navy-900">
+              {request.fulfillment_type === 'it' ? 'IT move' : 'Transport'}
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {[
+                ['Officer', request.transport_task.assigned_officer_name],
+                [request.fulfillment_type === 'it' ? 'Carrier / vehicle' : 'Vehicle details', request.transport_task.vehicle_details],
+                ['Vehicle number', request.transport_task.vehicle_number],
+                ['Driver / contractor', request.transport_task.driver_name || request.transport_task.vendor_name],
+                ['Scheduled date', request.transport_task.scheduled_date ? formatDate(request.transport_task.scheduled_date) : null]
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span className="block text-slate-500">{label}</span>
+                  <span className="block font-semibold text-slate-900">{value || '—'}</span>
+                </div>
+              ))}
             </div>
             {request.transport_task.completed_at && (
-              <p className="text-emerald-700 font-medium text-[11px] pt-1">
-                &bull; Physical relocation completed by {request.fulfillment_type === 'it' || request.transport_task?.fulfillment_type === 'it' ? 'IT Infrastructure & Systems Department' : 'Transport & Logistics Department'} on {new Date(request.transport_task.completed_at).toLocaleDateString()}. Asset &amp; Archives Department notified.
-              </p>
+              <p className="font-medium text-emerald-700">Delivered on {formatDate(request.transport_task.completed_at)}.</p>
             )}
             {request.ama_closed_at && (
-              <p className="text-blue-900 text-[11px]">
-                &bull; Asset register records updated and closed by Asset &amp; Archives Department on {formatDate(request.ama_closed_at)}.
-              </p>
+              <p className="text-navy-900">Asset register updated and closed on {formatDate(request.ama_closed_at)}.</p>
             )}
           </div>
         )}
