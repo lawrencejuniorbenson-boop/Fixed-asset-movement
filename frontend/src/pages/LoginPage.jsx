@@ -44,7 +44,7 @@ export default function LoginPage() {
 
         <div className="rounded-2xl bg-white p-6 shadow-2xl shadow-black/30 sm:p-7">
           <h1 className="text-xl font-semibold text-navy-900">Sign in</h1>
-          <p className="mt-1 text-sm text-slate-500">Administrator access.</p>
+          <p className="mt-1 text-sm text-slate-500">Use your work email and password.</p>
 
           <form onSubmit={submit} className="mt-5 space-y-4">
             <div>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Plus, Search, X, ShieldAlert, Users as UsersIcon, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Search, X, ShieldAlert, Users as UsersIcon, Pencil, Trash2, Eye, EyeOff, KeyRound } from 'lucide-react'
 import api from '../api/client'
 import { useAuth, errorText } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -7,7 +7,40 @@ import LoadingSkeleton from '../components/LoadingSkeleton'
 import EmptyState from '../components/EmptyState'
 import { ROLES, roleLabel, canManageUsers } from '../lib/workflow'
 
-const EMPTY = { name: '', email: '', role: 'requesting_officer', department: '', staff_id: '' }
+const EMPTY = { name: '', email: '', role: 'requesting_officer', department: '', staff_id: '', password: '' }
+
+const LOGIN_MESSAGE = {
+  active: (n) => `${n} can sign in now with the password you set.`,
+  confirm_email: (n, e) => `Sign-in account created. Supabase emailed ${e} a confirmation link; after confirming, ${n} can sign in with the password you set.`,
+  exists: (n, e) => `${e} already has a sign-in account. Ask ${n} to sign in, or reset the password in Supabase (Authentication → Users).`
+}
+
+function PasswordField({ value, onChange, required, label = 'Temporary password' }) {
+  const [show, setShow] = useState(false)
+  return (
+    <div>
+      <label className="label" htmlFor="u-password">
+        {label} {!required && <span className="font-normal text-slate-400">(leave blank for a profile only)</span>}
+      </label>
+      <div className="relative">
+        <input
+          id="u-password"
+          type={show ? 'text' : 'password'}
+          className="input-field pr-10"
+          value={value}
+          onChange={onChange}
+          minLength={8}
+          required={required}
+          autoComplete="new-password"
+        />
+        <button type="button" onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-600" aria-label={show ? 'Hide password' : 'Show password'}>
+          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+      <p className="hint">At least 8 characters. Give it to the person; they sign in with their email and this password.</p>
+    </div>
+  )
+}
 
 function UserDialog({ initial, onClose, onSaved, openMode }) {
   const toast = useToast()
@@ -28,12 +61,18 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
     try {
       if (editing) {
         await api.post(`/users/${initial.id}`, { name: form.name, role: form.role, department: form.department, staff_id: form.staff_id })
-        toast.success(`${form.name} updated.`)
+        if (!openMode && !initial.has_login && form.password) {
+          const res = await api.post(`/users/${initial.id}/login`, form)
+          toast.success(LOGIN_MESSAGE[res.data?.data?.status]?.(form.name, form.email) || `${form.name} updated.`)
+        } else {
+          toast.success(`${form.name} updated.`)
+        }
       } else {
-        await api.post('/users', form)
+        const res = await api.post('/users', openMode ? { ...form, password: '' } : form)
+        const login = res.data?.data?.login
         toast.success(openMode
           ? `${form.name} added. They can now be chosen under “Acting as”.`
-          : `${form.name} added.`)
+          : login ? LOGIN_MESSAGE[login](form.name, form.email.trim().toLowerCase()) : `${form.name} added as a profile (no sign-in account).`)
       }
       await onSaved()
       onClose()
@@ -85,9 +124,24 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
               <input id="u-staff" className="input-field" value={form.staff_id || ''} onChange={set('staff_id')} />
             </div>
           </div>
-          {!editing && !openMode && (
-            <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
-              This adds a staff profile (for names, roles and assignments). In this demo version only the administrator signs in.
+          {!openMode && !editing && (
+            <PasswordField value={form.password} onChange={set('password')} required={false} />
+          )}
+          {!openMode && editing && (
+            initial.has_login ? (
+              <p className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+                <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" /> This person has a sign-in account. Change passwords in Supabase (Authentication → Users).
+              </p>
+            ) : (
+              <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+                <p className="text-sm font-medium text-navy-900">No sign-in account yet</p>
+                <PasswordField value={form.password} onChange={set('password')} required={false} label="Create one with this password" />
+              </div>
+            )
+          )}
+          {!openMode && (
+            <p className="text-xs text-slate-500">
+              New sign-in accounts appear in Supabase under Authentication → Users. If “Confirm email” is on in Supabase, the person must click the link in their email before they can sign in.
             </p>
           )}
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
@@ -186,6 +240,11 @@ export default function UsersPage() {
                   </p>
                   <p className="truncate text-xs text-slate-500"><span className="sm:hidden">{roleLabel(u.role)} · </span>{[u.email, u.department, u.staff_id].filter(Boolean).join(' · ')}</p>
                 </div>
+                {!openMode && (
+                  <span className={`badge hidden md:inline-flex ${u.has_login ? 'badge-green' : 'badge-gray'}`} title={u.has_login ? 'Has a sign-in account' : 'Profile only: cannot sign in yet'}>
+                    {u.has_login ? 'Can sign in' : 'No sign-in'}
+                  </span>
+                )}
                 <span className="badge badge-gray hidden sm:inline-flex">{roleLabel(u.role)}</span>
                 <div className="flex shrink-0 gap-1">
                   <button type="button" onClick={() => setDialog(u)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${u.name}`}>

@@ -158,6 +158,12 @@ async function handleSupabaseRoute(method, url, data, config = {}) {
     return { data: { success: true, data: results } }
   }
 
+  const loginMatch = cleanUrl.match(/^users\/(\d+)\/login$/)
+  if (loginMatch && method === 'post') {
+    const status = await supabaseDataService.createLoginAccount(data || {})
+    return { data: { success: true, data: { status } } }
+  }
+
   const updateUserMatch = cleanUrl.match(/^users\/(\d+)$/)
   if (updateUserMatch && method === 'post') {
     const updated = await supabaseDataService.updateUser(updateUserMatch[1], data || {})

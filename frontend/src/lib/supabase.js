@@ -48,6 +48,15 @@ export function getSupabase() {
   return client
 }
 
+// A throw-away client for creating someone else's sign-in account. It keeps no
+// session, so the administrator stays signed in as themselves.
+export function createSignupClient() {
+  if (!supabaseConfigured) return null
+  return createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fam-signup-tmp' }
+  })
+}
+
 // Older versions stored a Supabase URL/key in the browser. They are no longer
 // used; remove them so they cannot override the deployed configuration.
 try {
