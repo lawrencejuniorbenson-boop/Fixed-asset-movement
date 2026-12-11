@@ -1,7 +1,7 @@
 // Turnaround times for a request, computed ONLY from recorded timestamps.
 // A step without a recorded time is reported as unknown, never estimated.
 
-const PICKUP_ACTIONS = ['TRANSPORT_STARTED_BY_POOL', 'IT_EQUIPMENT_PICKUP_STARTED']
+const PICKUP_ACTIONS = ['DRIVER_EN_ROUTE', 'TRANSPORT_STARTED_BY_POOL', 'IT_EQUIPMENT_PICKUP_STARTED']
 
 const t = (v) => (v ? new Date(v).getTime() : null)
 

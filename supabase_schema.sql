@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS public.users (
   role TEXT NOT NULL DEFAULT 'requesting_officer',
   department TEXT,
   staff_id TEXT,
+  phone TEXT,
   created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
@@ -183,6 +184,8 @@ CREATE TABLE IF NOT EXISTS public.it_tasks (
 -- =============================================================================
 
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS auth_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL;
+-- Drivers sign in with their phone number (mapped to <number>@drivers.local).
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS phone TEXT;
 -- Plain-text passwords must never live in a table the browser can query.
 ALTER TABLE public.users DROP COLUMN IF EXISTS password;
 UPDATE public.users SET email = lower(trim(email)) WHERE email <> lower(trim(email));

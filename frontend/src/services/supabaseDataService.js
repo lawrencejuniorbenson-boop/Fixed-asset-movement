@@ -47,7 +47,9 @@ export function populateRequestRecord(r, names = {}) {
     ama_head_name: r.ama_head_name || null,
     ama_closed_name: r.ama_closed_name || null,
     rejected_by_name: r.rejected_by ? (names[r.rejected_by]?.name || null) : null,
-    items: [...(r.items || [])].sort((a, b) => (a.item_no || 0) - (b.item_no || 0)),
+    items: [...(r.items || [])]
+      .sort((a, b) => (a.item_no || 0) - (b.item_no || 0))
+      .map(it => ({ ...it, added_by_name: it.added_by ? (names[it.added_by]?.name || null) : null })),
     transport_task: populateTaskRecord(rawTask),
     audit_log: auditLog
   }
@@ -616,7 +618,7 @@ export const supabaseDataService = {
     try {
       const { data: rows, error } = await supabase
         .from('users')
-        .select('id, name, email, role, department, staff_id, auth_id')
+        .select('id, name, email, role, department, staff_id, phone, auth_id')
         .order('name', { ascending: true })
       if (error) throw error
       if (!rows) return []
@@ -655,7 +657,8 @@ export const supabaseDataService = {
       email: trimmedEmail,
       role: userData.role || 'requesting_officer',
       department: (userData.department || '').trim() || 'Operations',
-      staff_id: (userData.staff_id || '').trim() || null
+      staff_id: (userData.staff_id || '').trim() || null,
+      phone: (userData.phone || '').trim() || null
     }
     const { data, error } = await supabase
       .from('users')
@@ -664,7 +667,7 @@ export const supabaseDataService = {
       .single()
     if (error) throw error
     if (userData.password) {
-      const login = await this.createLoginAccount({ ...payload, password: userData.password })
+      const login = await this.createLoginAccount({ ...payload, id: data.id, password: userData.password })
       return { ...data, login }
     }
     return data
@@ -674,7 +677,21 @@ export const supabaseDataService = {
   // the same email already exists, so the database links them and the person
   // keeps the role the admin chose. Returns 'active' (can sign in now),
   // 'confirm_email' (Supabase sent a confirmation email) or 'exists'.
-  async createLoginAccount({ email, password, name, department, staff_id }) {
+  async createLoginAccount({ id, email, password, name, department, staff_id }) {
+    // Preferred: the admin-only database function creates an account that
+    // works immediately (needed for drivers, who have no email inbox).
+    const supabase = getSupabase()
+    if (supabase && id) {
+      const { data, error } = await supabase.rpc('admin_create_login', { p_user_id: Number(id), p_password: password })
+      if (!error) {
+        nameCache.at = 0
+        return data === 'exists' ? 'exists' : 'active'
+      }
+      if (!/admin_create_login|function/i.test(error.message || '')) throw error
+      if ((email || '').endsWith('@drivers.local')) {
+        throw new Error('The database needs an update for driver accounts: run supabase_schema.sql in the Supabase SQL Editor.')
+      }
+    }
     const client = createSignupClient()
     if (!client) throw new Error('Supabase is not configured')
     if (!password || password.length < 8) throw new Error('The password must be at least 8 characters.')
@@ -762,6 +779,7 @@ export const supabaseDataService = {
       assigned_officer_name: officerName,
       vehicle_details: assignData.vehicle_details?.trim() || null,
       vehicle_number: assignData.vehicle_number?.trim().toUpperCase() || null,
+      driver_id: assignData.driver_id ? Number(assignData.driver_id) : null,
       driver_name: driverName,
       scheduled_date: assignData.scheduled_date,
       assessment_notes: assignData.assessment_notes?.trim() || null,
@@ -827,53 +845,78 @@ export const supabaseDataService = {
     return this.getTransportTaskById(id)
   },
 
-  async startTransport(id, user) {
+  // The trip starts only when the requester's movement code is entered
+  // (by the assigned driver, the Transport/IT pool, or an admin).
+  async startTripWithCode(requestId, code) {
     const supabase = getSupabase()
     if (!supabase) throw new Error('Supabase is not configured')
-
-    const task = await this.getTransportTaskById(id)
-    if (!task) throw new Error('Task not found')
-
-    const isItTask = task.fulfillment_type === 'it' || task.request?.fulfillment_type === 'it'
-    const numericUserId = user?.id && !isNaN(Number(user.id)) ? Number(user.id) : null
-
-    // 1. Update transport_tasks status to in_progress
-    const { error: taskError } = await supabase
-      .from('transport_tasks')
-      .update({ status: 'in_progress' })
-      .eq('id', id)
-
-    if (taskError) {
-      console.error('[startTransport error]', taskError)
-      throw new Error(taskError.message || 'Failed to update transport task status.')
+    const { data, error } = await supabase.rpc('start_trip_with_code', { p_request_id: Number(requestId), p_code: String(code || '').trim() })
+    if (error) {
+      if (/start_trip_with_code|function/i.test(error.message || '')) {
+        throw new Error('The database needs an update for movement codes: run supabase_schema.sql in the Supabase SQL Editor.')
+      }
+      throw error
     }
-    await assertStatus(supabase, 'transport_tasks', id, 'in_progress')
+    return data || { ok: false, message: 'No response.' }
+  },
 
-    // 2. Update parent movement_request status to in_transport
-    const { error: reqError } = await supabase
-      .from('movement_requests')
-      .update({ status: 'in_transport' })
-      .eq('id', task.movement_request_id)
+  async getMovementCode(requestId) {
+    const supabase = getSupabase()
+    if (!supabase) return null
+    const { data, error } = await supabase.rpc('my_movement_code', { p_request_id: Number(requestId) })
+    if (error) return null
+    return data || null
+  },
 
-    if (reqError) {
-      console.warn('[startTransport request update warning]', reqError)
+  // Requester adds items (allowed until pickup; the database flags late items
+  // and notifies the AMA pool, the Transport/IT pool and the driver).
+  async addItems(requestId, items) {
+    const supabase = getSupabase()
+    if (!supabase) throw new Error('Supabase is not configured')
+    const rows = (items || [])
+      .filter(i => (i.name_of_asset || '').trim())
+      .map(i => ({ movement_request_id: Number(requestId), name_of_asset: i.name_of_asset.trim(), asset_code: (i.asset_code || '').trim() }))
+    if (!rows.length) throw new Error('Enter at least one asset name.')
+    const { error } = await supabase.from('movement_items').insert(rows)
+    if (error) {
+      if (error.code === '42501' || /row-level security/i.test(error.message || '')) {
+        throw new Error('Items can no longer be added: the assets have already been picked up.')
+      }
+      throw error
     }
+    return true
+  },
 
-    // 3. Add to audit log
-    try {
-      await supabase.from('audit_log').insert({
-        movement_request_id: Number(task.movement_request_id),
-        transport_task_id: Number(id),
-        action: isItTask ? 'IT_EQUIPMENT_PICKUP_STARTED' : 'TRANSPORT_STARTED_BY_POOL',
-        performed_by: numericUserId,
-        performed_by_name: user?.name || null,
-        remarks: null
-      })
-    } catch (err) {
-      console.warn('[startTransport audit_log warning]', err)
-    }
+  // ── NOTIFICATIONS ─────────────────────────────────────────────────────────
+  async getNotifications() {
+    const supabase = getSupabase()
+    if (!supabase) return []
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, movement_request_id, kind, title, body, read_at, created_at')
+      .order('created_at', { ascending: false })
+      .limit(30)
+    if (error) return []
+    return data || []
+  },
 
-    return this.getTransportTaskById(id)
+  async markNotificationsRead(ids = null) {
+    const supabase = getSupabase()
+    if (!supabase) return
+    await supabase.rpc('mark_notifications_read', { p_ids: ids })
+  },
+
+  async getDrivers() {
+    const users = await this.getUsers()
+    return (users || []).filter(u => u.role === 'driver')
+  },
+
+  async setPassword(userId, password) {
+    const supabase = getSupabase()
+    if (!supabase) throw new Error('Supabase is not configured')
+    const { error } = await supabase.rpc('admin_set_password', { p_user_id: Number(userId), p_password: password })
+    if (error) throw error
+    return true
   },
 
   async completeTransport(id, completionNotes, user) {

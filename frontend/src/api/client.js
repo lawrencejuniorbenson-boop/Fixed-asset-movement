@@ -101,10 +101,32 @@ async function handleSupabaseRoute(method, url, data, config = {}) {
     return { data: { success: true, data: t } }
   }
 
-  const startMatch = baseRoute.match(/^(?:transport|it-logistics)\/(\d+)\/start$/)
-  if (startMatch) {
-    const t = await supabaseDataService.startTransport(startMatch[1], user)
-    return { data: { success: true, data: t } }
+  if (baseRoute === 'drivers') {
+    return { data: { success: true, data: await supabaseDataService.getDrivers() } }
+  }
+
+  const tripMatch = baseRoute.match(/^requests\/(\d+)\/start-trip$/)
+  if (tripMatch && method === 'post') {
+    return { data: { success: true, data: await supabaseDataService.startTripWithCode(tripMatch[1], data?.code) } }
+  }
+
+  const codeMatch = baseRoute.match(/^requests\/(\d+)\/code$/)
+  if (codeMatch) {
+    return { data: { success: true, data: await supabaseDataService.getMovementCode(codeMatch[1]) } }
+  }
+
+  const itemsMatch = baseRoute.match(/^requests\/(\d+)\/items$/)
+  if (itemsMatch && method === 'post') {
+    await supabaseDataService.addItems(itemsMatch[1], data?.items)
+    return { data: { success: true } }
+  }
+
+  if (baseRoute === 'notifications') {
+    if (method === 'post') {
+      await supabaseDataService.markNotificationsRead(data?.ids ?? null)
+      return { data: { success: true } }
+    }
+    return { data: { success: true, data: await supabaseDataService.getNotifications() } }
   }
 
   const completeMatch = baseRoute.match(/^(?:transport|it-logistics)\/(\d+)\/complete$/)
@@ -124,7 +146,7 @@ async function handleSupabaseRoute(method, url, data, config = {}) {
     if (baseRoute === 'it-logistics') {
       return { data: { success: true, data: tasks.filter(t => t.fulfillment_type === 'it') } }
     }
-    if (baseRoute === 'transport' && role !== 'admin' && role !== 'auditor') {
+    if (baseRoute === 'transport' && role !== 'admin' && role !== 'auditor' && role !== 'driver') {
       return { data: { success: true, data: tasks.filter(t => t.fulfillment_type !== 'it') } }
     }
     return { data: { success: true, data: tasks } }
@@ -158,9 +180,15 @@ async function handleSupabaseRoute(method, url, data, config = {}) {
     return { data: { success: true, data: results } }
   }
 
+  const passwordMatch = cleanUrl.match(/^users\/(\d+)\/password$/)
+  if (passwordMatch && method === 'post') {
+    await supabaseDataService.setPassword(passwordMatch[1], data?.password)
+    return { data: { success: true } }
+  }
+
   const loginMatch = cleanUrl.match(/^users\/(\d+)\/login$/)
   if (loginMatch && method === 'post') {
-    const status = await supabaseDataService.createLoginAccount(data || {})
+    const status = await supabaseDataService.createLoginAccount({ ...(data || {}), id: Number(loginMatch[1]) })
     return { data: { success: true, data: { status } } }
   }
 

@@ -13,7 +13,9 @@ const ACTION_LABELS = {
   IT_EQUIPMENT_PICKUP_STARTED: 'Picked up the equipment',
   RELOCATION_COMPLETED_BY_TRANSPORT_POOL: 'Delivered the assets',
   IT_RELOCATION_COMPLETED: 'Delivered and installed the equipment',
-  REGISTER_UPDATED_AND_CLOSED_BY_AMA_POOL: 'Updated the register and closed the file'
+  REGISTER_UPDATED_AND_CLOSED_BY_AMA_POOL: 'Updated the register and closed the file',
+  ITEMS_ADDED_AFTER_APPROVAL: 'Added items after approval',
+  DRIVER_EN_ROUTE: 'Entered the movement code. On route'
 }
 
 export const actionLabel = (a) =>
@@ -28,7 +30,7 @@ export default function ActivityLog({ entries = [] }) {
     <ol className="relative space-y-5 border-l border-slate-200 pl-5">
       {entries.map((e) => (
         <li key={e.id} className="relative">
-          <span className={`absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${e.action === 'REQUEST_REJECTED' ? 'bg-red-500' : 'bg-blue-500'}`} aria-hidden="true" />
+          <span className={`absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${e.action === 'REQUEST_REJECTED' ? 'bg-red-500' : e.action === 'ITEMS_ADDED_AFTER_APPROVAL' ? 'bg-amber-500' : 'bg-blue-500'}`} aria-hidden="true" />
           <p className="text-sm text-slate-900">
             <span className="font-medium">{e.performed_by_name}</span>{' '}
             <span className="text-slate-600">{actionLabel(e.action).replace(/^\w/, (c) => c.toLowerCase())}</span>

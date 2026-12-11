@@ -14,7 +14,9 @@ import { PriorityTag } from '../components/RequestList'
 import { taskPath } from '../components/TaskList'
 import { CardSkeleton } from '../components/LoadingSkeleton'
 import { formatDate, formatDateTime } from '../lib/format'
-import { nextAction, canReject, STAGES, stageIndex, statusLabel } from '../lib/workflow'
+import { nextAction, canReject, STAGES, stageIndex, statusLabel, canAddItems } from '../lib/workflow'
+import MovementCodeCard from '../components/MovementCodeCard'
+import AddItemsPanel from '../components/AddItemsPanel'
 
 function Field({ label, children }) {
   return (
@@ -199,6 +201,8 @@ export default function RequestDetailPage() {
 
       <ActionPanel request={request} user={user} onDone={load} />
 
+      <MovementCodeCard request={request} />
+
       <div className="border-b border-slate-200 print:hidden" role="tablist" aria-label="Request views">
         <div className="-mb-px flex gap-6 overflow-x-auto">
           {TABS.map((t) => (
@@ -249,7 +253,14 @@ export default function RequestDetailPage() {
                     {request.items.map((it, i) => (
                       <tr key={it.id || i}>
                         <td className="px-5 py-2.5 text-slate-400">{it.item_no || i + 1}</td>
-                        <td className="px-3 py-2.5 text-slate-900">{it.name_of_asset}</td>
+                        <td className="px-3 py-2.5 text-slate-900">
+                          {it.name_of_asset}
+                          {it.added_after_approval && (
+                            <span className="badge badge-amber ml-2" title={`Added ${formatDateTime(it.created_at)}${it.added_by_name ? ` by ${it.added_by_name}` : ''}`}>
+                              Added after approval
+                            </span>
+                          )}
+                        </td>
                         <td className="px-5 py-2.5 font-mono text-[13px] text-slate-700">{it.asset_code || '—'}</td>
                       </tr>
                     ))}
@@ -257,6 +268,8 @@ export default function RequestDetailPage() {
                 </table>
               </div>
             </section>
+
+            {canAddItems(request, user) && <AddItemsPanel request={request} onDone={load} />}
 
             {task && (
               <Link to={taskPath(task)} className="card flex items-center gap-4 transition-colors hover:border-slate-300">

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { supabaseConfigured, getSupabase } from '../lib/supabase'
 import { setApiUser } from '../api/client'
+import { isPhoneLike, driverEmail } from '../lib/phone'
 
 /**
  * Two access modes, chosen in the database (private.settings.access_mode):
@@ -171,13 +172,16 @@ export function AuthProvider({ children }) {
   }
 
   // ── Login mode ─────────────────────────────────────────────────────────────
-  const login = async (email, password) => {
-    const trimmedEmail = (email || '').trim().toLowerCase()
-    if (!trimmedEmail || !password) throw new Error('Email and password are required.')
-    const { error } = await supabase.auth.signInWithPassword({ email: trimmedEmail, password })
+  // Staff sign in with their email; drivers with their phone number.
+  const login = async (emailOrPhone, password) => {
+    const raw = (emailOrPhone || '').trim()
+    if (!raw || !password) throw new Error('Enter your email or phone number, and your password.')
+    const byPhone = isPhoneLike(raw)
+    const signInEmail = byPhone ? driverEmail(raw) : raw.toLowerCase()
+    const { error } = await supabase.auth.signInWithPassword({ email: signInEmail, password })
     if (error) {
       if (/confirm/i.test(error.message)) throw new Error('Please confirm your email address first, then sign in.')
-      throw new Error('Invalid email or password.')
+      throw new Error(byPhone ? 'Wrong phone number or password.' : 'Invalid email or password.')
     }
     const profile = await loadMyProfile(supabase)
     if (!profile) {

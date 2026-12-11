@@ -8,11 +8,16 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import {
   ROLES, roleLabel, canCreateRequest, canSeeAudit, canManageUsers,
-  isAdmin, isTransport, isIt, isRequester
+  isAdmin, isTransport, isIt, isRequester, isDriver
 } from '../lib/workflow'
+import NotificationBell from './NotificationBell'
 
 function navFor(user) {
   const items = [{ to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' }]
+  if (isDriver(user)) {
+    items.push({ to: '/trips', icon: Truck, label: 'My trips', match: (p) => p.startsWith('/trips') || p.startsWith('/transport') || p.startsWith('/it-logistics') })
+    return items
+  }
   if (canCreateRequest(user)) items.push({ to: '/requests/new', icon: FilePlus2, label: 'New request' })
   items.push({ to: '/requests', icon: FileText, label: isRequester(user) ? 'My requests' : 'Requests', match: (p) => p.startsWith('/requests') && !p.startsWith('/requests/new') })
   if (isAdmin(user) || isTransport(user)) items.push({ to: '/transport', icon: Truck, label: 'Transport', match: (p) => p.startsWith('/transport') })
@@ -81,13 +86,16 @@ export default function Layout({ children }) {
 
   const sidebar = (
     <div className="flex h-full flex-col bg-navy-950 text-white">
-      <div className="flex items-center gap-2.5 border-b border-white/10 px-5 py-5">
+      <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-5">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500 text-white shadow-lg shadow-blue-500/30">
           <Boxes className="h-5 w-5" aria-hidden="true" />
         </div>
-        <div className="leading-tight">
+        <div className="min-w-0 flex-1 whitespace-nowrap leading-tight">
           <p className="text-sm font-semibold text-white">Asset Movement</p>
           <p className="text-xs text-blue-200/70">Fixed asset register</p>
+        </div>
+        <div className="hidden lg:block">
+          <NotificationBell />
         </div>
       </div>
 
@@ -148,7 +156,7 @@ export default function Layout({ children }) {
 
       <div className="flex flex-1">
         {/* Desktop sidebar */}
-        <aside className="hidden w-60 shrink-0 bg-navy-950 lg:block print:hidden">
+        <aside className="relative z-40 hidden w-60 shrink-0 bg-navy-950 lg:block print:hidden">
           <div className="sticky top-0 h-screen">{sidebar}</div>
         </aside>
 
@@ -190,6 +198,7 @@ export default function Layout({ children }) {
                 <ActingAsSwitcher compact />
               </div>
             )}
+            <NotificationBell align="right" />
           </header>
 
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 print:max-w-none print:p-0">
