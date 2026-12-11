@@ -603,10 +603,11 @@ BEGIN
     RAISE EXCEPTION 'Invalid status change: % -> %', OLD.status, NEW.status USING ERRCODE = '42501';
   END IF;
 
-  -- Separation of duties: nobody approves their own request.
-  IF NOT v_admin AND NEW.status <> 'rejected' AND OLD.requesting_officer_id = v_uid
+  -- Separation of duties: nobody approves, rejects or closes their own request,
+  -- whatever their role (AMA, Transport and IT officers may raise requests too).
+  IF NOT v_admin AND OLD.requesting_officer_id = v_uid
      AND OLD.status IN ('pending_head', 'head_approved', 'ama_officer_approved', 'transport_completed') THEN
-    RAISE EXCEPTION 'You cannot approve or close your own request.' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'You cannot approve, reject or close your own request. Another officer must decide on it.' USING ERRCODE = '42501';
   END IF;
 
   IF NOT v_admin AND NOT (v_changed <@ v_allowed) THEN

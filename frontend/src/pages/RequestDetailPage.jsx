@@ -14,7 +14,7 @@ import { PriorityTag } from '../components/RequestList'
 import { taskPath } from '../components/TaskList'
 import { CardSkeleton } from '../components/LoadingSkeleton'
 import { formatDate, formatDateTime } from '../lib/format'
-import { nextAction, canReject, STAGES, stageIndex, statusLabel, canAddItems } from '../lib/workflow'
+import { nextAction, canReject, blockedAsOwnRequest, STAGES, stageIndex, statusLabel, canAddItems } from '../lib/workflow'
 import MovementCodeCard from '../components/MovementCodeCard'
 import AddItemsPanel from '../components/AddItemsPanel'
 
@@ -25,6 +25,13 @@ function Field({ label, children }) {
       <dd className="mt-0.5 text-sm text-slate-900">{children || '—'}</dd>
     </div>
   )
+}
+
+const OWN_REQUEST_NEXT = {
+  pending_head: 'Another Department Head must approve it.',
+  head_approved: 'Another AMA officer must verify and authorize it.',
+  ama_officer_approved: 'Another AMA officer must authorize it.',
+  transport_completed: 'Another AMA officer must update the register and close it.'
 }
 
 function ActionPanel({ request, user, onDone }) {
@@ -42,9 +49,18 @@ function ActionPanel({ request, user, onDone }) {
       <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 print:hidden">
         <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
         <p>
-          Waiting for the <strong className="font-medium text-slate-800">{stage?.owner || 'next approver'}</strong>
-          {stage ? ` (${stage.label.toLowerCase()})` : ''}.
-          {own && ' You will see the update here once they act.'}
+          {blockedAsOwnRequest(request, user) ? (
+            <>
+              <strong className="font-medium text-slate-800">You raised this request, so you can’t decide on it.</strong>{' '}
+              {OWN_REQUEST_NEXT[request.status] || 'Another officer must act on it.'}
+            </>
+          ) : (
+            <>
+              Waiting for the <strong className="font-medium text-slate-800">{stage?.owner || 'next approver'}</strong>
+              {stage ? ` (${stage.label.toLowerCase()})` : ''}.
+              {own && ' You will see the update here once they act.'}
+            </>
+          )}
         </p>
       </div>
     )

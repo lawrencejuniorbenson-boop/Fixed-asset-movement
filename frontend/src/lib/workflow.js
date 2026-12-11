@@ -91,9 +91,19 @@ const isOwn = (request, u) => String(request?.requesting_officer_id) === String(
 // The approve/close action the user can take on this request, or null.
 export function nextAction(request, u) {
   if (!request || !u) return null
+  // Nobody approves, rejects or closes their own request (enforced in the database).
+  if (!isAdmin(u) && isOwn(request, u)) return null
+  return roleAction(request, u)
+}
+
+// True when the viewer's role would act at this stage but they raised the
+// request themselves, so another officer has to decide on it.
+export function blockedAsOwnRequest(request, u) {
+  return !!request && !!u && !isAdmin(u) && isOwn(request, u) && !!roleAction(request, u)
+}
+
+function roleAction(request, u) {
   const admin = isAdmin(u)
-  // Nobody approves or closes their own request (enforced in the database).
-  if (!admin && isOwn(request, u)) return null
 
   switch (request.status) {
     case 'pending_head':
@@ -125,6 +135,7 @@ export function nextAction(request, u) {
 export function canReject(request, u) {
   if (!request || !u) return false
   if (isAdmin(u)) return APPROVAL_STATUSES.includes(request.status)
+  if (isOwn(request, u)) return false
   if (request.status === 'pending_head') return isDeptHead(u)
   if (['head_approved', 'ama_officer_approved'].includes(request.status)) return isAma(u)
   return false

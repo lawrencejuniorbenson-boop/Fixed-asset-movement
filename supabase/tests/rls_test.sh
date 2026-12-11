@@ -122,6 +122,17 @@ DID=$($P -c "select id from public.movement_requests where purpose='dan-own'")
 expect_err "your own request" run_as dan@bank.com "update public.movement_requests set status='head_approved' where id=$DID;"
 expect_ok run_as prehead@bank.com "update public.movement_requests set status='rejected', rejection_remarks='no' where id=$DID;"
 expect_eq "1" run_as prehead@bank.com "select count(*) from public.movement_requests where id=$DID;"
+# AMA, Transport and IT officers may raise requests but never decide on their own
+expect_ok run_as amy@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','amy-own');"
+expect_ok run_as tom@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','tom-own');"
+expect_ok run_as ivy@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose,fulfillment_type) values ('x','A','B','ivy-own','it');"
+AOWN=$($P -c "select id from public.movement_requests where purpose='amy-own'")
+expect_ok run_as dan@bank.com "update public.movement_requests set status='head_approved' where id=$AOWN;"
+expect_err "your own request" run_as amy@bank.com "update public.movement_requests set status='fully_approved' where id=$AOWN;"
+expect_err "your own request" run_as amy@bank.com "update public.movement_requests set status='rejected', rejection_remarks='mine' where id=$AOWN;"
+expect_ok run_as dan@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','dan-own-2');"
+expect_err "your own request" run_as dan@bank.com "update public.movement_requests set status='rejected', rejection_remarks='mine' where purpose='dan-own-2';"
+expect_eq "head_approved" $P -c "select status from public.movement_requests where id=$AOWN"
 
 echo "== IT pool isolation"
 expect_ok run_as rita@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose,fulfillment_type) values ('x','DC1','DC2','it-move','it');"
@@ -144,7 +155,7 @@ echo "== Admin"
 expect_ok run_as admin@bank.com "insert into public.users(name,email,role) values ('New Hire','New.Hire@Bank.com','ama_head');"
 expect_eq "ama_head|" $P -c "select role, auth_id from public.users where email='new.hire@bank.com'"
 expect_ok run_as admin@bank.com "update public.users set role='department_head' where email='eve@evil.com';"
-expect_eq "4" run_as aud@bank.com "select count(*) from public.movement_requests;"
+expect_eq "8" run_as aud@bank.com "select count(*) from public.movement_requests;"
 expect_eq "0" run_as aud@bank.com "with u as (update public.movement_requests set status='closed' returning 1) select count(*) from u;"
 
 echo "== Access mode: login (default)"
