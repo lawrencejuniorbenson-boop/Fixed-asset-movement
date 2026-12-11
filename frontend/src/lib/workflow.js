@@ -69,6 +69,7 @@ export function statusLabel(status, fulfillmentType) {
     case 'transport_completed': return 'Awaiting register update'
     case 'closed': return 'Closed'
     case 'rejected': return 'Rejected'
+    case 'withdrawn': return 'Withdrawn'
     // transport task statuses
     case 'pending_assignment': return 'To schedule'
     case 'officer_assigned': return 'Awaiting pickup'
@@ -80,13 +81,19 @@ export function statusLabel(status, fulfillmentType) {
 
 export function statusTone(status) {
   if (status === 'rejected') return 'red'
-  if (status === 'closed' || status === 'completed') return 'gray'
+  if (status === 'closed' || status === 'completed' || status === 'withdrawn') return 'gray'
   if (status === 'transport_completed') return 'green'
   if (['fully_approved', 'in_transport', 'officer_assigned', 'in_progress'].includes(status)) return 'blue'
   return 'amber'
 }
 
 const isOwn = (request, u) => String(request?.requesting_officer_id) === String(u?.id)
+
+// Final states: the record is locked in the database.
+export const FINAL_STATUSES = ['closed', 'rejected', 'withdrawn']
+
+// The requester may withdraw only until their department head approves.
+export const canWithdraw = (request, u) => !!request && !!u && isOwn(request, u) && request.status === 'pending_head'
 
 // The approve/close action the user can take on this request, or null.
 export function nextAction(request, u) {
