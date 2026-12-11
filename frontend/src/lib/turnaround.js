@@ -16,6 +16,7 @@ export const TAT_STAGES = [
 export function outcomeOf(r) {
   if (r.status === 'closed') return 'completed'
   if (r.status === 'rejected') return 'rejected'
+  if (r.status === 'withdrawn') return 'withdrawn'
   return 'in_progress'
 }
 
@@ -34,7 +35,7 @@ export function computeTurnaround(r, now = Date.now()) {
   const pickupAt = t(pickupLog?.created_at)
   const deliveredAt = t(task?.completed_at)
   const closedAt = t(r.ama_closed_at)
-  const rejectedAt = t(r.rejected_at)
+  const rejectedAt = t(r.rejected_at) ?? t(r.withdrawn_at)
   const outcome = outcomeOf(r)
 
   const bounds = [
@@ -50,7 +51,7 @@ export function computeTurnaround(r, now = Date.now()) {
     pending_head: 'dept', head_approved: 'ama', ama_officer_approved: 'ama',
     fully_approved: 'pickup', in_transport: 'transit', transport_completed: 'register'
   }[r.status]
-  const rejectedStage = outcome === 'rejected' ? (headAt ? 'ama' : 'dept') : null
+  const rejectedStage = outcome === 'rejected' ? (headAt ? 'ama' : 'dept') : outcome === 'withdrawn' ? 'dept' : null
   const activeKey = rejectedStage || statusStage || null
   const activeIdx = TAT_STAGES.findIndex((s) => s.key === activeKey)
 
@@ -62,15 +63,15 @@ export function computeTurnaround(r, now = Date.now()) {
     if (outcome === 'completed' || (activeIdx >= 0 && i < activeIdx)) {
       state = from != null && to != null ? 'done' : 'unknown'
     } else if (i === activeIdx) {
-      if (outcome === 'rejected') {
-        state = 'rejected'
+      if (outcome === 'rejected' || outcome === 'withdrawn') {
+        state = outcome
         to = rejectedAt
       } else {
         state = 'current'
         to = now
       }
     } else {
-      state = outcome === 'rejected' ? 'skipped' : 'not_reached'
+      state = outcome === 'rejected' || outcome === 'withdrawn' ? 'skipped' : 'not_reached'
       from = null
       to = null
     }
@@ -78,7 +79,7 @@ export function computeTurnaround(r, now = Date.now()) {
     return { ...s, start: from, end: to, ms, state }
   })
 
-  const endedAt = outcome === 'completed' ? closedAt : outcome === 'rejected' ? rejectedAt : null
+  const endedAt = outcome === 'completed' ? closedAt : outcome === 'rejected' || outcome === 'withdrawn' ? rejectedAt : null
   const totalMs = submitted != null ? Math.max(0, (endedAt ?? now) - submitted) : null
   return { stages, totalMs, outcome, endedAt }
 }

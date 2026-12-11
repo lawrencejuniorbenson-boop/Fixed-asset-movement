@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, XCircle, Truck, Server, ChevronRight, Hourglass, Download } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, XCircle, Truck, Server, ChevronRight, Hourglass, Download, Undo2, Lock } from 'lucide-react'
 import { downloadMovementFormPdf } from '../utils/formPdf'
 import api from '../api/client'
 import { useAuth, errorText } from '../context/AuthContext'
@@ -14,7 +14,7 @@ import { PriorityTag } from '../components/RequestList'
 import { taskPath } from '../components/TaskList'
 import { CardSkeleton } from '../components/LoadingSkeleton'
 import { formatDate, formatDateTime } from '../lib/format'
-import { nextAction, canReject, STAGES, stageIndex, statusLabel, canAddItems } from '../lib/workflow'
+import { nextAction, canReject, blockedAsOwnRequest, canWithdraw, FINAL_STATUSES, STAGES, stageIndex, statusLabel, canAddItems } from '../lib/workflow'
 import MovementCodeCard from '../components/MovementCodeCard'
 import AddItemsPanel from '../components/AddItemsPanel'
 
@@ -27,6 +27,13 @@ function Field({ label, children }) {
   )
 }
 
+const OWN_REQUEST_NEXT = {
+  pending_head: 'Another Department Head must approve it.',
+  head_approved: 'Another AMA officer must verify and authorize it.',
+  ama_officer_approved: 'Another AMA officer must authorize it.',
+  transport_completed: 'Another AMA officer must update the register and close it.'
+}
+
 function ActionPanel({ request, user, onDone }) {
   const toast = useToast()
   const action = nextAction(request, user)
@@ -35,16 +42,25 @@ function ActionPanel({ request, user, onDone }) {
   const [busy, setBusy] = useState(null)
 
   if (!action && !rejectable) {
-    if (['closed', 'rejected'].includes(request.status)) return null
+    if (FINAL_STATUSES.includes(request.status)) return null
     const stage = STAGES[stageIndex(request.status)]
     const own = String(request.requesting_officer_id) === String(user?.id)
     return (
       <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 print:hidden">
         <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
         <p>
-          Waiting for the <strong className="font-medium text-slate-800">{stage?.owner || 'next approver'}</strong>
-          {stage ? ` (${stage.label.toLowerCase()})` : ''}.
-          {own && ' You will see the update here once they act.'}
+          {blockedAsOwnRequest(request, user) ? (
+            <>
+              <strong className="font-medium text-slate-800">You raised this request, so you can’t decide on it.</strong>{' '}
+              {OWN_REQUEST_NEXT[request.status] || 'Another officer must act on it.'}
+            </>
+          ) : (
+            <>
+              Waiting for the <strong className="font-medium text-slate-800">{stage?.owner || 'next approver'}</strong>
+              {stage ? ` (${stage.label.toLowerCase()})` : ''}.
+              {own && ' You will see the update here once they act.'}
+            </>
+          )}
         </p>
       </div>
     )
@@ -99,6 +115,57 @@ function ActionPanel({ request, user, onDone }) {
           </button>
         )}
       </div>
+    </section>
+  )
+}
+
+function WithdrawPanel({ request, onDone }) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const run = async () => {
+    if (!window.confirm('Withdraw this request? It will be closed and cannot be reopened.')) return
+    setBusy(true)
+    try {
+      await api.post(`/requests/${request.id}/withdraw`, { reason: reason.trim() || undefined })
+      toast.success('Request withdrawn.')
+      await onDone()
+    } catch (err) {
+      toast.error(errorText(err, 'The request could not be withdrawn.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4 print:hidden" aria-labelledby="withdraw-title">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 id="withdraw-title" className="text-sm font-semibold text-navy-900">No longer needed?</h2>
+          <p className="text-sm text-slate-600">You can withdraw this request until your department head approves it.</p>
+        </div>
+        {!open && (
+          <button type="button" className="btn-secondary self-start sm:self-auto" onClick={() => setOpen(true)}>
+            <Undo2 className="h-4 w-4" aria-hidden="true" /> Withdraw request
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="mt-3 space-y-3">
+          <div>
+            <label htmlFor="withdraw-reason" className="label">Reason <span className="font-normal text-slate-400">(optional)</span></label>
+            <textarea id="withdraw-reason" rows={2} className="input-field" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. The move is no longer needed." />
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" className="btn-secondary" onClick={() => setOpen(false)} disabled={busy}>Keep request</button>
+            <button type="button" className="btn-danger" onClick={run} disabled={busy}>
+              <Undo2 className="h-4 w-4" aria-hidden="true" /> {busy ? 'Withdrawing…' : 'Confirm withdrawal'}
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -197,9 +264,22 @@ export default function RequestDetailPage() {
             {request.rejection_remarks}
           </p>
         )}
+        {request.status === 'withdrawn' && (
+          <p className="mt-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
+            <strong className="font-medium">Withdrawn by {request.requester_name || 'the requester'}{request.withdrawn_at ? ` on ${formatDate(request.withdrawn_at)}` : ''}.</strong>{' '}
+            {request.withdrawal_reason}
+          </p>
+        )}
+        {FINAL_STATUSES.includes(request.status) && (
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" /> This record is final and locked. Nobody can change it.
+          </p>
+        )}
       </div>
 
       <ActionPanel request={request} user={user} onDone={load} />
+
+      {canWithdraw(request, user) && <WithdrawPanel request={request} onDone={load} />}
 
       <MovementCodeCard request={request} />
 

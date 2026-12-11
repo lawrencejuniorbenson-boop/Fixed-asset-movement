@@ -9,8 +9,8 @@ import { useAuth, errorText } from '../context/AuthContext'
 
 const TABS = [
   { key: 'open', label: 'Open', test: (t) => t.status !== 'completed' },
-  { key: 'pending_assignment', label: 'Needs assignment', test: (t) => t.status === 'pending_assignment' },
-  { key: 'officer_assigned', label: 'Scheduled', test: (t) => t.status === 'officer_assigned' },
+  { key: 'pending_assignment', label: 'To schedule', test: (t) => t.status === 'pending_assignment' },
+  { key: 'officer_assigned', label: 'Awaiting pickup', test: (t) => t.status === 'officer_assigned' },
   { key: 'in_progress', label: 'In transit', test: (t) => t.status === 'in_progress' },
   { key: 'completed', label: 'Delivered', test: (t) => t.status === 'completed' }
 ]

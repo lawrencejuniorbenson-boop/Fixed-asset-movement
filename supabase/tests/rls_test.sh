@@ -49,7 +49,9 @@ $P -c "insert into auth.users(email,email_confirmed_at) values ('prehead@bank.co
 
 echo "== Profile linking"
 expect_eq "admin" $P -c "select role from public.users where email='admin@bank.com' and auth_id is not null"
-expect_eq "requesting_officer" $P -c "select role from public.users where email='eve@evil.com'"
+# A stranger who signs up gets NO staff profile (and so sees nothing)
+expect_eq "0" $P -c "select count(*) from public.users where email='eve@evil.com'"
+expect_eq "0" run_as eve@evil.com "select count(*) from public.users;"
 expect_eq "t" $P -c "select auth_id is null from public.users where email='prehead@bank.com'"
 $P -c "update auth.users set email_confirmed_at=now() where email='prehead@bank.com'"
 expect_eq "department_head" $P -c "select role from public.users where email='prehead@bank.com' and auth_id is not null"
@@ -80,7 +82,7 @@ expect_eq "2|Rita Requester" $P -c "select performed_by,performed_by_name from p
 expect_eq "0" run_as rita@bank.com "with d as (delete from public.audit_log returning 1) select count(*) from d;"
 
 echo "== Workflow: wrong roles blocked"
-expect_eq "0" run_as rita@bank.com "with u as (update public.movement_requests set status='head_approved' where id=$RID returning 1) select count(*) from u;"
+expect_err "Only a Department Head" run_as rita@bank.com "update public.movement_requests set status='head_approved' where id=$RID;"
 expect_err "Invalid status change" run_as amy@bank.com "update public.movement_requests set status='ama_officer_approved' where id=$RID;"
 expect_err "Invalid status change" run_as dan@bank.com "update public.movement_requests set status='closed' where id=$RID;"
 expect_err "may not change" run_as dan@bank.com "update public.movement_requests set status='head_approved', new_location='My house' where id=$RID;"
@@ -122,6 +124,17 @@ DID=$($P -c "select id from public.movement_requests where purpose='dan-own'")
 expect_err "your own request" run_as dan@bank.com "update public.movement_requests set status='head_approved' where id=$DID;"
 expect_ok run_as prehead@bank.com "update public.movement_requests set status='rejected', rejection_remarks='no' where id=$DID;"
 expect_eq "1" run_as prehead@bank.com "select count(*) from public.movement_requests where id=$DID;"
+# AMA, Transport and IT officers may raise requests but never decide on their own
+expect_ok run_as amy@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','amy-own');"
+expect_ok run_as tom@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','tom-own');"
+expect_ok run_as ivy@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose,fulfillment_type) values ('x','A','B','ivy-own','it');"
+AOWN=$($P -c "select id from public.movement_requests where purpose='amy-own'")
+expect_ok run_as dan@bank.com "update public.movement_requests set status='head_approved' where id=$AOWN;"
+expect_err "your own request" run_as amy@bank.com "update public.movement_requests set status='fully_approved' where id=$AOWN;"
+expect_err "your own request" run_as amy@bank.com "update public.movement_requests set status='rejected', rejection_remarks='mine' where id=$AOWN;"
+expect_ok run_as dan@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','dan-own-2');"
+expect_err "your own request" run_as dan@bank.com "update public.movement_requests set status='rejected', rejection_remarks='mine' where purpose='dan-own-2';"
+expect_eq "head_approved" $P -c "select status from public.movement_requests where id=$AOWN"
 
 echo "== IT pool isolation"
 expect_ok run_as rita@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose,fulfillment_type) values ('x','DC1','DC2','it-move','it');"
@@ -143,8 +156,8 @@ expect_eq "0" run_as eve@evil.com "select count(*) from public.drafts;"
 echo "== Admin"
 expect_ok run_as admin@bank.com "insert into public.users(name,email,role) values ('New Hire','New.Hire@Bank.com','ama_head');"
 expect_eq "ama_head|" $P -c "select role, auth_id from public.users where email='new.hire@bank.com'"
-expect_ok run_as admin@bank.com "update public.users set role='department_head' where email='eve@evil.com';"
-expect_eq "4" run_as aud@bank.com "select count(*) from public.movement_requests;"
+expect_ok run_as admin@bank.com "update public.users set role='department_head' where email='dan@bank.com';"
+expect_eq "8" run_as aud@bank.com "select count(*) from public.movement_requests;"
 expect_eq "0" run_as aud@bank.com "with u as (update public.movement_requests set status='closed' returning 1) select count(*) from u;"
 
 echo "== Access mode: login (default)"
@@ -172,7 +185,7 @@ expect_eq "Rita Requester|requesting_officer" run_anon_session "select name, rol
 expect_ok run_anon_session "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','open-mode');"
 expect_eq "2" $P -c "select requesting_officer_id from public.movement_requests where purpose='open-mode'"
 OID=$($P -c "select id from public.movement_requests where purpose='open-mode'")
-expect_eq "0" run_anon_session "with u as (update public.movement_requests set status='head_approved' where id=$OID returning 1) select count(*) from u;"
+expect_err "Only a Department Head" run_anon_session "update public.movement_requests set status='head_approved' where id=$OID;"
 expect_ok run_anon_session "select public.open_access_act_as(3);"
 expect_ok run_anon_session "update public.movement_requests set status='head_approved' where id=$OID;"
 expect_eq "Dan Head" $P -c "select head_approved_name from public.movement_requests where id=$OID"
@@ -214,13 +227,32 @@ echo "== Drivers"
 $P -c "insert into public.users(name,email,role,department) values ('Dave Driver','dave@drivers.local','driver','Transport'),('Other Driver','other@drivers.local','driver','Transport')"
 DID=$($P -c "select id from public.users where email='dave@drivers.local'")
 ODID=$($P -c "select id from public.users where email='other@drivers.local'")
-expect_err "Only administrators" run_as tom@bank.com "select public.admin_create_login($DID, 'Driver-Pass-1');"
+expect_err "only create sign-in accounts for drivers" run_as rita@bank.com "select public.admin_create_login($DID, 'Driver-Pass-1');"
+expect_err "only create sign-in accounts for drivers" run_as tom@bank.com "select public.admin_create_login(2, 'Hijack-Pass-1');"
 expect_eq "active" run_as admin@bank.com "select public.admin_create_login($DID, 'Driver-Pass-1');"
 expect_eq "t|t|t|1" $P -c "select a.email_confirmed_at is not null, a.encrypted_password = extensions.crypt('Driver-Pass-1', a.encrypted_password), u.auth_id = a.id, (select count(*) from auth.identities i where i.user_id = a.id) from public.users u join auth.users a on lower(a.email)=u.email where u.id=$DID"
 expect_eq "exists" run_as admin@bank.com "select public.admin_create_login($DID, 'Driver-Pass-1');"
 expect_ok run_as admin@bank.com "select public.admin_set_password($DID, 'Driver-Pass-2');"
 expect_eq "t" $P -c "select a.encrypted_password = extensions.crypt('Driver-Pass-2', a.encrypted_password) from auth.users a where lower(a.email)='dave@drivers.local'"
 expect_eq "0" run_as dave@drivers.local "select count(*) from public.movement_requests;"
+
+echo "== Transport staff onboard drivers only"
+expect_ok run_as tom@bank.com "insert into public.users(name,email,role,department,phone) values ('Kofi Driver','0241112222@drivers.local','driver','Transport','0241112222');"
+KID=$($P -c "select id from public.users where email='0241112222@drivers.local'")
+expect_eq "active" run_as tom@bank.com "select public.admin_create_login($KID, 'Kofi-Pass-1');"
+expect_ok run_as tom@bank.com "select public.admin_set_password($KID, 'Kofi-Pass-2');"
+expect_eq "t" $P -c "select a.encrypted_password = extensions.crypt('Kofi-Pass-2', a.encrypted_password) from auth.users a where a.email='0241112222@drivers.local'"
+expect_err "row-level security" run_as tom@bank.com "insert into public.users(name,email,role) values ('Sneaky','sneaky@bank.com','admin');"
+expect_err "row-level security" run_as tom@bank.com "insert into public.users(name,email,role) values ('Sneaky','sneaky@bank.com','transport_officer');"
+expect_err "row-level security" run_as tom@bank.com "update public.users set role='admin' where id=$KID;"
+expect_eq "0" run_as tom@bank.com "with u as (update public.users set role='driver' where email='rita@bank.com' returning 1) select count(*) from u;"
+expect_eq "0" run_as tom@bank.com "with u as (update public.users set role='admin' where email='tom@bank.com' returning 1) select count(*) from u;"
+expect_ok run_as tom@bank.com "update public.users set name='Kofi Mensah' where id=$KID;"
+expect_eq "0" run_as tom@bank.com "with d as (delete from public.users where role <> 'driver' returning 1) select count(*) from d;"
+expect_err "only reset passwords for drivers" run_as tom@bank.com "select public.admin_set_password(1, 'Hijack-Pass-1');"
+expect_err "only reset passwords for drivers" run_as ivy@bank.com "select public.admin_set_password($KID, 'Hijack-Pass-1');"
+expect_err "row-level security" run_as ivy@bank.com "insert into public.users(name,email,role) values ('IT Driver','it@drivers.local','driver');"
+expect_eq "1" run_as tom@bank.com "with d as (delete from public.users where id=$KID returning 1) select count(*) from d;"
 LTID=$($P -c "select id from public.transport_tasks where movement_request_id=$LID")
 expect_err "Driver role" run_as tom@bank.com "update public.transport_tasks set driver_id=3 where id=$LTID;"
 expect_ok run_as tom@bank.com "update public.transport_tasks set status='officer_assigned', driver_id=$DID, driver_name='Dave Driver', vehicle_details='Van', vehicle_number='GT-1' where id=$LTID;"
@@ -249,6 +281,63 @@ expect_eq "in_transport|Dave Driver" $P -c "select r.status, t.transport_started
 expect_eq "This trip has already started." run_as dave@drivers.local "select public.start_trip_with_code($LID, '$LCODE')->>'message';"
 expect_err "row-level security" run_as rita@bank.com "insert into public.movement_items(movement_request_id,name_of_asset,asset_code) values ($LID,'Too late','T');"
 expect_eq "t" $P -c "select count(*) > 0 from public.notifications n join public.users u on u.id=n.user_id where n.movement_request_id=$LID and n.kind='en_route' and u.email in ('rita@bank.com','dan@bank.com','amy@bank.com','admin@bank.com','tom@bank.com')"
+
+echo "== Withdraw (requester, before department approval only)"
+expect_ok run_as rita@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','wd-1');"
+expect_ok run_as rita@bank.com "insert into public.movement_requests(reference_no,present_location,new_location,purpose) values ('x','A','B','wd-2');"
+WD1=$($P -c "select id from public.movement_requests where purpose='wd-1'")
+WD2=$($P -c "select id from public.movement_requests where purpose='wd-2'")
+expect_ok run_as rita@bank.com "insert into public.movement_items(movement_request_id,name_of_asset,asset_code) values ($WD1,'Chair','C1');"
+expect_err "Only the person who raised" run_as dan@bank.com "update public.movement_requests set status='withdrawn' where id=$WD1;"
+expect_err "Only the person who raised" run_as admin@bank.com "update public.movement_requests set status='withdrawn' where id=$WD1;"
+expect_err "may not change" run_as rita@bank.com "update public.movement_requests set status='withdrawn', purpose='changed' where id=$WD1;"
+expect_ok run_as rita@bank.com "update public.movement_requests set status='withdrawn', withdrawal_reason='No longer needed' where id=$WD1;"
+expect_eq "withdrawn|t|No longer needed" $P -c "select status, withdrawn_at is not null, withdrawal_reason from public.movement_requests where id=$WD1"
+expect_ok run_as rita@bank.com "insert into public.audit_log(movement_request_id,action,performed_by) values ($WD1,'REQUEST_WITHDRAWN',2);"
+expect_eq "0" run_as dan@bank.com "with u as (update public.movement_requests set status='head_approved' where id=$WD1 returning 1) select count(*) from u;"
+expect_err "locked" run_as admin@bank.com "update public.movement_requests set status='head_approved' where id=$WD1;"
+expect_ok run_as dan@bank.com "update public.movement_requests set status='head_approved' where id=$WD2;"
+expect_err "already approved" run_as rita@bank.com "update public.movement_requests set status='withdrawn' where id=$WD2;"
+expect_err "row-level security\|locked" run_as rita@bank.com "insert into public.movement_items(movement_request_id,name_of_asset,asset_code) values ($WD1,'Late','L');"
+
+echo "== Record lock: closed / rejected / withdrawn are final, even for admins"
+CL=$($P -c "select id from public.movement_requests where status='closed' order by id limit 1")
+RJ=$($P -c "select id from public.movement_requests where status='rejected' order by id limit 1")
+[ -n "$CL" ] && [ -n "$RJ" ] && PASS=$((PASS+1)) || { echo "FAIL: need a closed and a rejected request"; FAIL=$((FAIL+1)); }
+for R in $CL $RJ $WD1; do
+  expect_err "locked" run_as admin@bank.com "update public.movement_requests set purpose='tampered' where id=$R;"
+  expect_err "locked" run_as admin@bank.com "update public.movement_requests set status='pending_head' where id=$R;"
+  expect_eq "0" run_as admin@bank.com "with d as (delete from public.movement_requests where id=$R returning 1) select count(*) from d;"
+  run_as admin@bank.com "update public.movement_items set asset_code='FAKE' where movement_request_id=$R;" >/dev/null
+  expect_eq "0" $P -c "select count(*) from public.movement_items where asset_code='FAKE'"
+  expect_eq "0" run_as admin@bank.com "with d as (delete from public.movement_items where movement_request_id=$R returning 1) select count(*) from d;"
+  expect_err "locked\|row-level security" run_as admin@bank.com "insert into public.movement_items(movement_request_id,name_of_asset,asset_code) values ($R,'Ghost','G');"
+  expect_eq "0" run_as admin@bank.com "with u as (update public.audit_log set remarks='edited' where movement_request_id=$R returning 1) select count(*) from u;"
+  expect_eq "0" run_as admin@bank.com "with d as (delete from public.audit_log where movement_request_id=$R returning 1) select count(*) from d;"
+  expect_err "audit trail is locked" run_as admin@bank.com "insert into public.audit_log(movement_request_id,action,performed_by) values ($R,'REOPENED',1);"
+  expect_err "audit trail is locked" run_as aud@bank.com "insert into public.audit_log(movement_request_id,action,performed_by) values ($R,'NOTE',7);"
+done
+expect_err "locked" run_as admin@bank.com "update public.transport_tasks set vehicle_number='FAKE' where movement_request_id=$CL;"
+expect_eq "0" run_as admin@bank.com "with d as (delete from public.transport_tasks where movement_request_id=$CL returning 1) select count(*) from d;"
+expect_err "locked" run_as admin@bank.com "insert into public.transport_tasks(movement_request_id,status) values ($CL,'pending_assignment');"
+# Closing officer's own note right after closing is still accepted; later it is not
+CLOSER=$($P -c "select u.email from public.users u join public.movement_requests r on r.ama_closed_by=u.id where r.id=$CL")
+expect_ok run_as $CLOSER "insert into public.audit_log(movement_request_id,action,performed_by) values ($CL,'REGISTER_UPDATED_AND_CLOSED_BY_AMA_POOL',1);"
+$P -c "alter table public.movement_requests disable trigger user; update public.movement_requests set ama_closed_at = now() - interval '1 hour' where id=$CL; alter table public.movement_requests enable trigger user;" >/dev/null
+expect_err "audit trail is locked" run_as $CLOSER "insert into public.audit_log(movement_request_id,action,performed_by) values ($CL,'LATE_NOTE',1);"
+# Approved items are frozen for everyone; open requests can't be deleted either
+expect_err "cannot be changed once" run_as admin@bank.com "update public.movement_items set asset_code='SWAP' where movement_request_id=$LID;"
+expect_err "cannot be changed once\|locked" run_as admin@bank.com "update public.movement_items set asset_code='FAKE' where movement_request_id=$CL;"
+expect_eq "0" run_as admin@bank.com "with d as (delete from public.movement_requests where id=$WD2 returning 1) select count(*) from d;"
+expect_eq "0" run_as admin@bank.com "with d as (delete from public.audit_log returning 1) select count(*) from d;"
+expect_eq "t" $P -c "select count(*) > 0 from public.audit_log where movement_request_id=$CL"
+# Transport staff cannot create non-driver-domain logins or take over existing accounts
+expect_err "row-level security" run_as tom@bank.com "insert into public.users(name,email,role) values ('Fake Driver','victim@bank.com','driver');"
+$P -c "insert into auth.users(email,email_confirmed_at) values ('orphan@drivers.local', now())" >/dev/null
+expect_ok run_as tom@bank.com "insert into public.users(name,email,role) values ('Orphan','orphan2@drivers.local','driver');"
+$P -c "update public.users set email='orphan@drivers.local' where email='orphan2@drivers.local' and auth_id is null; update public.users set auth_id=null where email='orphan@drivers.local'" >/dev/null
+OID=$($P -c "select id from public.users where email='orphan@drivers.local'")
+expect_err "already exists\|Ask an administrator" run_as tom@bank.com "select public.admin_create_login($OID, 'Takeover-1');"
 
 echo
 echo "PASSED: $PASS   FAILED: $FAIL"

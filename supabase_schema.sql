@@ -198,6 +198,8 @@ ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS ama_head_name TEXT
 ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS ama_closed_name TEXT;
 ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS rejected_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL;
 ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS withdrawn_at TIMESTAMPTZ;
+ALTER TABLE public.movement_requests ADD COLUMN IF NOT EXISTS withdrawal_reason TEXT;
 
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS fulfillment_type TEXT NOT NULL DEFAULT 'transport';
 ALTER TABLE public.transport_tasks ADD COLUMN IF NOT EXISTS assigned_officer_name TEXT;
@@ -421,20 +423,11 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.users WHERE email = v_email) THEN
-    UPDATE public.users SET auth_id = NEW.id
-     WHERE email = v_email AND auth_id IS NULL;
-  ELSE
-    INSERT INTO public.users (auth_id, name, email, role, department, staff_id)
-    VALUES (
-      NEW.id,
-      COALESCE(NULLIF(trim(v_meta->>'name'), ''), split_part(v_email, '@', 1)),
-      v_email,
-      'requesting_officer',
-      NULLIF(trim(v_meta->>'department'), ''),
-      NULLIF(trim(v_meta->>'staff_id'), '')
-    );
-  END IF;
+  -- Only people an administrator (or Transport, for drivers) has already added
+  -- get access. A stranger who signs up gets an account with no profile, and
+  -- with no profile every table returns nothing.
+  UPDATE public.users SET auth_id = NEW.id
+   WHERE email = v_email AND auth_id IS NULL;
   RETURN NEW;
 END $$;
 
@@ -474,6 +467,7 @@ BEGIN
     NEW.ama_head_approved_at := NULL; NEW.ama_head_remarks := NULL;
     NEW.ama_closed_by := NULL; NEW.ama_closed_name := NULL; NEW.ama_closed_at := NULL; NEW.ama_closing_remarks := NULL;
     NEW.rejection_remarks := NULL; NEW.rejected_by := NULL; NEW.rejected_at := NULL;
+    NEW.withdrawn_at := NULL; NEW.withdrawal_reason := NULL;
   END IF;
 
   IF NEW.fulfillment_type IS DISTINCT FROM 'it' THEN
@@ -596,6 +590,18 @@ BEGIN
     v_allowed := ARRAY['status','rejection_remarks','rejected_by','rejected_at'];
     NEW.rejected_by := v_uid; NEW.rejected_at := now();
 
+  -- The requester may withdraw their own request until the department head
+  -- has approved it. After that only an approver can stop it (by rejecting).
+  ELSIF OLD.status = 'pending_head' AND NEW.status = 'withdrawn' THEN
+    IF OLD.requesting_officer_id IS DISTINCT FROM v_uid THEN
+      RAISE EXCEPTION 'Only the person who raised this request can withdraw it.' USING ERRCODE = '42501';
+    END IF;
+    v_allowed := ARRAY['status','withdrawn_at','withdrawal_reason'];
+    NEW.withdrawn_at := now();
+
+  ELSIF NEW.status = 'withdrawn' AND OLD.status IS DISTINCT FROM 'withdrawn' THEN
+    RAISE EXCEPTION 'This request can no longer be withdrawn: the department head has already approved it.' USING ERRCODE = '42501';
+
   ELSE
     IF v_admin THEN
       RETURN NEW;  -- administrators may correct records
@@ -603,10 +609,11 @@ BEGIN
     RAISE EXCEPTION 'Invalid status change: % -> %', OLD.status, NEW.status USING ERRCODE = '42501';
   END IF;
 
-  -- Separation of duties: nobody approves their own request.
-  IF NOT v_admin AND NEW.status <> 'rejected' AND OLD.requesting_officer_id = v_uid
+  -- Separation of duties: nobody approves, rejects or closes their own request,
+  -- whatever their role (AMA, Transport and IT officers may raise requests too).
+  IF NOT v_admin AND OLD.requesting_officer_id = v_uid AND NEW.status <> 'withdrawn'
      AND OLD.status IN ('pending_head', 'head_approved', 'ama_officer_approved', 'transport_completed') THEN
-    RAISE EXCEPTION 'You cannot approve or close your own request.' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'You cannot approve, reject or close your own request. Another officer must decide on it.' USING ERRCODE = '42501';
   END IF;
 
   IF NOT v_admin AND NOT (v_changed <@ v_allowed) THEN
@@ -1007,9 +1014,21 @@ AS $$
      AND (p_ids IS NULL OR id = ANY (p_ids))
 $$;
 
+-- Who may create or reset a sign-in for a profile: administrators for anyone;
+-- Transport staff only for drivers (they onboard the drivers they dispatch).
+CREATE OR REPLACE FUNCTION private.can_manage_login(p_user_id BIGINT)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT private.app_role() = 'admin'
+      OR (private.app_role() IN ('transport_head', 'transport_officer')
+          AND EXISTS (SELECT 1 FROM public.users WHERE id = p_user_id AND role = 'driver'))
+$$;
+REVOKE ALL ON FUNCTION private.can_manage_login(BIGINT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.can_manage_login(BIGINT) TO authenticated;
+
 -- ---------------------------------------------------------------------------
--- RPC: admins create sign-in accounts that work immediately (no email
--- confirmation), e.g. for drivers who sign in with a username.
+-- RPC: create sign-in accounts that work immediately (no email
+-- confirmation), e.g. for drivers who sign in with a phone number.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_create_login(p_user_id BIGINT, p_password TEXT)
 RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -1022,8 +1041,8 @@ DECLARE
   v_vals TEXT := '';
   col TEXT;
 BEGIN
-  IF private.app_role() IS DISTINCT FROM 'admin' THEN
-    RAISE EXCEPTION 'Only administrators can create sign-in accounts.' USING ERRCODE = '42501';
+  IF NOT COALESCE(private.can_manage_login(p_user_id), false) THEN
+    RAISE EXCEPTION 'You can only create sign-in accounts for drivers.' USING ERRCODE = '42501';
   END IF;
   IF p_password IS NULL OR length(p_password) < 8 THEN
     RAISE EXCEPTION 'The password must be at least 8 characters.' USING ERRCODE = '22023';
@@ -1036,6 +1055,10 @@ BEGIN
     RETURN 'exists';
   END IF;
   SELECT id INTO v_auth FROM auth.users WHERE lower(email) = v_email LIMIT 1;
+  IF v_auth IS NOT NULL AND private.app_role() IS DISTINCT FROM 'admin' THEN
+    -- Never let non-admins take over (re-password) an existing account.
+    RAISE EXCEPTION 'A sign-in account already exists for this person. Ask an administrator.' USING ERRCODE = '42501';
+  END IF;
   IF v_auth IS NOT NULL THEN
     -- An account with this email exists already: link it and set the password.
     PERFORM set_config('fam.trusted', 'on', true);
@@ -1081,8 +1104,8 @@ RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_auth UUID;
 BEGIN
-  IF private.app_role() IS DISTINCT FROM 'admin' THEN
-    RAISE EXCEPTION 'Only administrators can reset passwords.' USING ERRCODE = '42501';
+  IF NOT COALESCE(private.can_manage_login(p_user_id), false) THEN
+    RAISE EXCEPTION 'You can only reset passwords for drivers.' USING ERRCODE = '42501';
   END IF;
   IF p_password IS NULL OR length(p_password) < 8 THEN
     RAISE EXCEPTION 'The password must be at least 8 characters.' USING ERRCODE = '22023';
@@ -1107,6 +1130,129 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA private FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION private.app_user_id(), private.app_role(), private.app_user_name(), private.is_api_user(), private.trusted_op(),
   private.is_my_trip(BIGINT) TO authenticated;
 
+
+-- =============================================================================
+-- 5h. RECORD LOCK: closed, rejected and withdrawn files are final for EVERYONE using the
+--     app, administrators included. Nothing reachable from the browser can
+--     edit or delete them, their items, their trip, or their audit trail.
+--     (Only the project owner, via the SQL Editor, bypasses this.)
+-- =============================================================================
+CREATE OR REPLACE FUNCTION private.request_is_final(p_request_id BIGINT)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$ SELECT EXISTS (SELECT 1 FROM public.movement_requests
+                      WHERE id = p_request_id AND status IN ('closed', 'rejected', 'withdrawn')) $$;
+REVOKE ALL ON FUNCTION private.request_is_final(BIGINT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.request_is_final(BIGINT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.request_lock()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+  IF NOT private.is_api_user() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Movement requests cannot be deleted. Reject the request instead.' USING ERRCODE = '42501';
+  END IF;
+  IF OLD.status IN ('closed', 'rejected', 'withdrawn') THEN
+    RAISE EXCEPTION 'This request is % and its record is locked.', OLD.status USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS movement_request_lock ON public.movement_requests;
+CREATE TRIGGER movement_request_lock
+  BEFORE UPDATE OR DELETE ON public.movement_requests
+  FOR EACH ROW EXECUTE FUNCTION private.request_lock();
+
+-- Items: never deleted from the app; edits only while the request still
+-- awaits its first approval (afterwards approvers have signed off on them).
+CREATE OR REPLACE FUNCTION private.item_lock()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+  IF NOT private.is_api_user() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Asset items cannot be deleted from a movement request.' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF private.request_is_final(NEW.movement_request_id) THEN
+      RAISE EXCEPTION 'This request is final and its record is locked.' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.movement_request_id IS DISTINCT FROM OLD.movement_request_id
+     OR EXISTS (SELECT 1 FROM public.movement_requests
+                 WHERE id = OLD.movement_request_id AND status <> 'pending_head') THEN
+    RAISE EXCEPTION 'Asset items cannot be changed once the request has been approved.' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS movement_item_lock ON public.movement_items;
+CREATE TRIGGER movement_item_lock
+  BEFORE INSERT OR UPDATE OR DELETE ON public.movement_items
+  FOR EACH ROW EXECUTE FUNCTION private.item_lock();
+
+-- Trips: never deleted from the app; a delivered trip or a final request is locked.
+CREATE OR REPLACE FUNCTION private.task_lock()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+  IF NOT private.is_api_user() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Trips cannot be deleted.' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'UPDATE' AND (OLD.status = 'completed' OR OLD.movement_request_id IS DISTINCT FROM NEW.movement_request_id) THEN
+    RAISE EXCEPTION 'A delivered trip is locked.' USING ERRCODE = '42501';
+  END IF;
+  IF private.request_is_final(NEW.movement_request_id) THEN
+    RAISE EXCEPTION 'This request is final and its record is locked.' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS transport_task_lock ON public.transport_tasks;
+CREATE TRIGGER transport_task_lock
+  BEFORE INSERT OR UPDATE OR DELETE ON public.transport_tasks
+  FOR EACH ROW EXECUTE FUNCTION private.task_lock();
+DROP TRIGGER IF EXISTS it_task_lock ON public.it_tasks;
+CREATE TRIGGER it_task_lock
+  BEFORE INSERT OR UPDATE OR DELETE ON public.it_tasks
+  FOR EACH ROW EXECUTE FUNCTION private.task_lock();
+
+-- Audit trail: append-only for everyone using the app. On a final request the
+-- only entry still accepted is the closing / rejecting officer's own note,
+-- written within 10 minutes of that decision.
+CREATE OR REPLACE FUNCTION private.audit_lock()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+  IF NOT private.is_api_user() THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP <> 'INSERT' THEN
+    RAISE EXCEPTION 'The audit trail cannot be changed or deleted.' USING ERRCODE = '42501';
+  END IF;
+  IF private.request_is_final(NEW.movement_request_id) AND NOT EXISTS (
+       SELECT 1 FROM public.movement_requests r
+        WHERE r.id = NEW.movement_request_id
+          AND ((r.status = 'closed'   AND r.ama_closed_by = private.app_user_id() AND r.ama_closed_at > now() - interval '10 minutes')
+            OR (r.status = 'rejected' AND r.rejected_by   = private.app_user_id() AND r.rejected_at   > now() - interval '10 minutes')
+            OR (r.status = 'withdrawn' AND r.requesting_officer_id = private.app_user_id() AND r.withdrawn_at > now() - interval '10 minutes'))) THEN
+    RAISE EXCEPTION 'This request is final; its audit trail is locked.' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS audit_log_lock ON public.audit_log;
+CREATE TRIGGER audit_log_lock
+  BEFORE INSERT OR UPDATE OR DELETE ON public.audit_log
+  FOR EACH ROW EXECUTE FUNCTION private.audit_lock();
 
 -- =============================================================================
 -- 6. ROW LEVEL SECURITY
@@ -1152,6 +1298,17 @@ CREATE POLICY users_admin_update ON public.users FOR UPDATE TO authenticated
   WITH CHECK ((SELECT private.app_role()) = 'admin');
 CREATE POLICY users_admin_delete ON public.users FOR DELETE TO authenticated
   USING ((SELECT private.app_role()) = 'admin' AND id <> (SELECT private.app_user_id()));
+-- Transport staff onboard drivers, and only drivers: they cannot touch any
+-- other profile or turn a driver into another role.
+CREATE POLICY users_transport_insert ON public.users FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver'
+              AND email LIKE '%@drivers.local');
+CREATE POLICY users_transport_update ON public.users FOR UPDATE TO authenticated
+  USING ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver')
+  WITH CHECK ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver'
+              AND email LIKE '%@drivers.local');
+CREATE POLICY users_transport_delete ON public.users FOR DELETE TO authenticated
+  USING ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver');
 
 -- ---- movement_requests ----
 CREATE POLICY requests_select ON public.movement_requests FOR SELECT TO authenticated
@@ -1175,11 +1332,11 @@ CREATE POLICY requests_insert ON public.movement_requests FOR INSERT TO authenti
 -- Which transition each role may make is enforced by movement_request_before_update().
 CREATE POLICY requests_update ON public.movement_requests FOR UPDATE TO authenticated
   USING ((SELECT private.app_role()) IN ('admin', 'department_head', 'ama_officer', 'ama_head',
-                                         'transport_head', 'transport_officer', 'it_head', 'it_officer'))
+                                         'transport_head', 'transport_officer', 'it_head', 'it_officer')
+         OR requesting_officer_id = (SELECT private.app_user_id()))
   WITH CHECK ((SELECT private.app_role()) IN ('admin', 'department_head', 'ama_officer', 'ama_head',
-                                              'transport_head', 'transport_officer', 'it_head', 'it_officer'));
-CREATE POLICY requests_admin_delete ON public.movement_requests FOR DELETE TO authenticated
-  USING ((SELECT private.app_role()) = 'admin');
+                                              'transport_head', 'transport_officer', 'it_head', 'it_officer')
+              OR requesting_officer_id = (SELECT private.app_user_id()));
 
 -- ---- movement_items (visible with their request; added by the requester before approval) ----
 CREATE POLICY items_select ON public.movement_items FOR SELECT TO authenticated
@@ -1195,8 +1352,6 @@ CREATE POLICY items_insert ON public.movement_items FOR INSERT TO authenticated
                          AND r.status IN ('pending_head', 'head_approved', 'ama_officer_approved', 'fully_approved')));
 CREATE POLICY items_admin_update ON public.movement_items FOR UPDATE TO authenticated
   USING ((SELECT private.app_role()) = 'admin') WITH CHECK ((SELECT private.app_role()) = 'admin');
-CREATE POLICY items_admin_delete ON public.movement_items FOR DELETE TO authenticated
-  USING ((SELECT private.app_role()) = 'admin');
 
 -- ---- transport_tasks (created by trigger; worked by the matching pool) ----
 CREATE POLICY tasks_select ON public.transport_tasks FOR SELECT TO authenticated
@@ -1214,8 +1369,6 @@ CREATE POLICY tasks_pool_update ON public.transport_tasks FOR UPDATE TO authenti
     OR (fulfillment_type =  'it' AND (SELECT private.app_role()) IN ('it_head', 'it_officer'))
     OR (fulfillment_type <> 'it' AND (SELECT private.app_role()) IN ('transport_head', 'transport_officer'))
   );
-CREATE POLICY tasks_admin_delete ON public.transport_tasks FOR DELETE TO authenticated
-  USING ((SELECT private.app_role()) = 'admin');
 
 -- ---- audit_log (append-only: no UPDATE or DELETE policy for anyone) ----
 CREATE POLICY audit_select ON public.audit_log FOR SELECT TO authenticated

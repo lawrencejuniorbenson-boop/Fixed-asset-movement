@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, FilePlus2, FileText, Truck, Server, Users, ShieldCheck,
-  Menu, X, LogOut, Boxes, UserRound, TriangleAlert
+  Menu, X, LogOut, Boxes, UserRound, TriangleAlert, Contact
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
@@ -23,6 +23,7 @@ function navFor(user) {
   if (isAdmin(user) || isTransport(user)) items.push({ to: '/transport', icon: Truck, label: 'Transport', match: (p) => p.startsWith('/transport') })
   if (isAdmin(user) || isIt(user)) items.push({ to: '/it-logistics', icon: Server, label: 'IT', match: (p) => p.startsWith('/it-logistics') })
   if (canSeeAudit(user)) items.push({ to: '/audit', icon: ShieldCheck, label: 'Audit trail' })
+  if (isTransport(user)) items.push({ to: '/drivers', icon: Contact, label: 'Drivers' })
   if (canManageUsers(user)) items.push({ to: '/admin/users', icon: Users, label: 'Users' })
   return items
 }

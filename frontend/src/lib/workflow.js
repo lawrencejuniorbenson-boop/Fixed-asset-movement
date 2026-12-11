@@ -31,6 +31,8 @@ export const isDriver = (u) => u?.role === 'driver'
 export const canCreateRequest = (u) => !!u && !isAuditor(u) && !isDriver(u)
 export const canSeeAudit = (u) => isAdmin(u) || isAuditor(u)
 export const canManageUsers = (u) => isAdmin(u)
+// Transport staff onboard the drivers they dispatch (and only drivers).
+export const canManageDrivers = (u) => isAdmin(u) || isTransport(u)
 
 // The movement lifecycle, in order.
 export const STAGES = [
@@ -67,9 +69,10 @@ export function statusLabel(status, fulfillmentType) {
     case 'transport_completed': return 'Awaiting register update'
     case 'closed': return 'Closed'
     case 'rejected': return 'Rejected'
+    case 'withdrawn': return 'Withdrawn'
     // transport task statuses
-    case 'pending_assignment': return 'Needs assignment'
-    case 'officer_assigned': return 'Scheduled'
+    case 'pending_assignment': return 'To schedule'
+    case 'officer_assigned': return 'Awaiting pickup'
     case 'in_progress': return 'In transit'
     case 'completed': return 'Delivered'
     default: return (status || 'Unknown').replace(/_/g, ' ')
@@ -78,7 +81,7 @@ export function statusLabel(status, fulfillmentType) {
 
 export function statusTone(status) {
   if (status === 'rejected') return 'red'
-  if (status === 'closed' || status === 'completed') return 'gray'
+  if (status === 'closed' || status === 'completed' || status === 'withdrawn') return 'gray'
   if (status === 'transport_completed') return 'green'
   if (['fully_approved', 'in_transport', 'officer_assigned', 'in_progress'].includes(status)) return 'blue'
   return 'amber'
@@ -86,12 +89,28 @@ export function statusTone(status) {
 
 const isOwn = (request, u) => String(request?.requesting_officer_id) === String(u?.id)
 
+// Final states: the record is locked in the database.
+export const FINAL_STATUSES = ['closed', 'rejected', 'withdrawn']
+
+// The requester may withdraw only until their department head approves.
+export const canWithdraw = (request, u) => !!request && !!u && isOwn(request, u) && request.status === 'pending_head'
+
 // The approve/close action the user can take on this request, or null.
 export function nextAction(request, u) {
   if (!request || !u) return null
+  // Nobody approves, rejects or closes their own request (enforced in the database).
+  if (!isAdmin(u) && isOwn(request, u)) return null
+  return roleAction(request, u)
+}
+
+// True when the viewer's role would act at this stage but they raised the
+// request themselves, so another officer has to decide on it.
+export function blockedAsOwnRequest(request, u) {
+  return !!request && !!u && !isAdmin(u) && isOwn(request, u) && !!roleAction(request, u)
+}
+
+function roleAction(request, u) {
   const admin = isAdmin(u)
-  // Nobody approves or closes their own request (enforced in the database).
-  if (!admin && isOwn(request, u)) return null
 
   switch (request.status) {
     case 'pending_head':
@@ -123,6 +142,7 @@ export function nextAction(request, u) {
 export function canReject(request, u) {
   if (!request || !u) return false
   if (isAdmin(u)) return APPROVAL_STATUSES.includes(request.status)
+  if (isOwn(request, u)) return false
   if (request.status === 'pending_head') return isDeptHead(u)
   if (['head_approved', 'ama_officer_approved'].includes(request.status)) return isAma(u)
   return false

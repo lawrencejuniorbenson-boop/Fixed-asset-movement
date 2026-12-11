@@ -15,7 +15,7 @@ const TABS = [
   { key: 'approval', label: 'In approval', test: (r) => APPROVAL_STATUSES.includes(r.status) },
   { key: 'moving', label: 'Being moved', test: (r) => MOVING_STATUSES.includes(r.status) },
   { key: 'done', label: 'Completed', test: (r) => ['transport_completed', 'closed'].includes(r.status) },
-  { key: 'rejected', label: 'Rejected', test: (r) => r.status === 'rejected' }
+  { key: 'rejected', label: 'Rejected / withdrawn', test: (r) => ['rejected', 'withdrawn'].includes(r.status) }
 ]
 
 export default function RequestsPage() {

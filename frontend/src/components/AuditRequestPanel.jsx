@@ -24,6 +24,7 @@ const STATE_TEXT = {
   done: 'Done',
   current: 'In progress',
   rejected: 'Rejected here',
+  withdrawn: 'Withdrawn here',
   skipped: 'Not reached',
   not_reached: 'Not reached',
   unknown: 'Not recorded'
@@ -82,7 +83,7 @@ export default function AuditRequestPanel({ request: r, user, onClose }) {
             <div className="flex items-end justify-between gap-3">
               <h3 id="tat-title" className="section-title">Turnaround</h3>
               <p className="text-sm text-slate-600">
-                {tat.outcome === 'completed' ? 'Total' : tat.outcome === 'rejected' ? 'Until rejection' : 'So far'}:{' '}
+                {tat.outcome === 'completed' ? 'Total' : tat.outcome === 'rejected' ? 'Until rejection' : tat.outcome === 'withdrawn' ? 'Until withdrawal' : 'So far'}:{' '}
                 <strong className="font-semibold text-slate-900">{formatSpan(tat.totalMs)}</strong>
               </p>
             </div>
