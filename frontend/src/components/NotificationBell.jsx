@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, PackagePlus, Truck, CalendarCheck, CheckCheck } from 'lucide-react'
+import { Bell, PackagePlus, Truck, CalendarCheck, CheckCheck, CalendarClock, CalendarX } from 'lucide-react'
 import api from '../api/client'
 import { timeAgo } from '../lib/format'
 
-const ICONS = { items_added: PackagePlus, en_route: Truck, trip_assigned: CalendarCheck }
+const ICONS = { items_added: PackagePlus, en_route: Truck, trip_assigned: CalendarCheck, trip_updated: CalendarClock, trip_unassigned: CalendarX }
 const POLL_MS = 30000
 
 /**
