@@ -397,6 +397,29 @@ export const supabaseDataService = {
     return this.getRequestById(id)
   },
 
+  async withdrawRequest(id, reason, user) {
+    const supabase = getSupabase()
+    if (!supabase) throw new Error('Supabase is not configured')
+    const { error } = await supabase
+      .from('movement_requests')
+      .update({ status: 'withdrawn', withdrawal_reason: reason || null })
+      .eq('id', id)
+    if (error) throw error
+    await assertStatus(supabase, 'movement_requests', id, 'withdrawn')
+    try {
+      await supabase.from('audit_log').insert({
+        movement_request_id: Number(id),
+        action: 'REQUEST_WITHDRAWN',
+        performed_by: user?.id && !isNaN(Number(user.id)) ? Number(user.id) : null,
+        performed_by_name: user?.name || null,
+        remarks: reason || null
+      })
+    } catch (auditErr) {
+      console.warn('[withdrawRequest audit log warning]', auditErr)
+    }
+    return this.getRequestById(id)
+  },
+
   async rejectRequest(id, remarks, user) {
     const supabase = getSupabase()
     if (!supabase) throw new Error('Supabase is not configured')

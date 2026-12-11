@@ -64,6 +64,12 @@ async function handleSupabaseRoute(method, url, data, config = {}) {
     return { data: { success: true, data: req, message: 'Rejected.' } }
   }
 
+  const withdrawMatch = baseRoute.match(/^requests\/(\d+)\/withdraw$/)
+  if (withdrawMatch) {
+    const req = await supabaseDataService.withdrawRequest(withdrawMatch[1], data?.reason, user)
+    return { data: { success: true, data: req, message: 'Withdrawn.' } }
+  }
+
   const closeMatch = baseRoute.match(/^requests\/(\d+)\/close$/)
   if (closeMatch) {
     const req = await supabaseDataService.closeRequest(closeMatch[1], data?.remarks, user)

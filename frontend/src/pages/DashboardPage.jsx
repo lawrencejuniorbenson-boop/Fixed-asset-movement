@@ -55,7 +55,7 @@ function Pipeline({ requests, loading }) {
     { label: 'In transit', n: count(['in_transport']), tab: 'moving' },
     { label: 'Register update', n: count(['transport_completed']), tab: 'done' },
     { label: 'Closed', n: count(['closed']), tab: 'done', muted: true },
-    { label: 'Rejected', n: count(['rejected']), tab: 'rejected', muted: true }
+    { label: 'Rejected / withdrawn', n: count(['rejected', 'withdrawn']), tab: 'rejected', muted: true }
   ]
   const max = Math.max(1, ...rows.map((r) => r.n))
 
@@ -168,7 +168,7 @@ export default function DashboardPage() {
     approval: scope.filter((r) => APPROVAL_STATUSES.includes(r.status)).length,
     moving: scope.filter((r) => MOVING_STATUSES.includes(r.status)).length,
     done: scope.filter((r) => ['transport_completed', 'closed'].includes(r.status)).length,
-    rejected: scope.filter((r) => r.status === 'rejected').length
+    rejected: scope.filter((r) => ['rejected', 'withdrawn'].includes(r.status)).length
   }
 
   if (isDriver(user)) {

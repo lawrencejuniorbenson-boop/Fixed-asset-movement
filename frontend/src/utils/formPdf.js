@@ -68,6 +68,8 @@ export async function downloadMovementFormPdf(request, generatedBy) {
     doc.text(
       r.status === 'rejected'
         ? 'This request was rejected. It is not an authorization to move the assets.'
+        : r.status === 'withdrawn'
+        ? 'This request was withdrawn by the requester. It is not an authorization to move the assets.'
         : 'This request is not yet complete. Blank approval fields below have not been approved yet.',
       M + 4, y + 12.8
     )
@@ -153,7 +155,7 @@ export async function downloadMovementFormPdf(request, generatedBy) {
   autoTable(doc, {
     startY: y + 1,
     head: [['Stage', 'Name / signature', 'Date', 'Remarks']],
-    body: approvals.map(([s, n, d, rm]) => [s, clean(n) || (r.status === 'rejected' ? 'Not approved' : 'Not yet approved'), d ? clean(formatDateTime(d)) : '-', clean(rm) || '-']),
+    body: approvals.map(([s, n, d, rm]) => [s, clean(n) || (['rejected', 'withdrawn'].includes(r.status) ? 'Not approved' : 'Not yet approved'), d ? clean(formatDateTime(d)) : '-', clean(rm) || '-']),
     margin: { left: M, right: M, bottom: 16 },
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 8.3, textColor: NAVY, lineColor: [120, 130, 150], lineWidth: 0.2, cellPadding: 1.5 },
@@ -178,7 +180,7 @@ export async function downloadMovementFormPdf(request, generatedBy) {
           ['Delivered', task.completed_at ? clean(formatDateTime(task.completed_at)) : '-', 'Delivered by', tv(task.transport_completed_name)],
           ['Delivery notes', { content: tv(task.completion_notes), colSpan: 3 }]
         ]
-      : [[{ content: r.status === 'rejected' ? 'No move: the request was rejected.' : 'Not scheduled yet. The move is created when the AMA pool authorizes the request.', colSpan: 4 }]],
+      : [[{ content: r.status === 'withdrawn' ? 'No move: the request was withdrawn.' : r.status === 'rejected' ? 'No move: the request was rejected.' : 'Not scheduled yet. The move is created when the AMA pool authorizes the request.', colSpan: 4 }]],
     margin: { left: M, right: M, bottom: 16 },
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 8.3, textColor: NAVY, lineColor: [120, 130, 150], lineWidth: 0.2, cellPadding: 1.5 },

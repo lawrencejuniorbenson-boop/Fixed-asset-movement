@@ -21,7 +21,7 @@ export default function MovementCodeCard({ request }) {
 
   if (!code) return null
   const pickedUp = ['in_transport', 'transport_completed', 'closed'].includes(request.status)
-  if (pickedUp || request.status === 'rejected') return null
+  if (pickedUp || ['rejected', 'withdrawn'].includes(request.status)) return null
 
   const copy = async () => {
     try {

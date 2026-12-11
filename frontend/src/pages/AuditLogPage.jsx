@@ -43,13 +43,15 @@ const OUTCOMES = [
   { key: 'all', label: 'All requests' },
   { key: 'in_progress', label: 'In progress' },
   { key: 'completed', label: 'Completed' },
-  { key: 'rejected', label: 'Rejected' }
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'withdrawn', label: 'Withdrawn' }
 ]
 
 const OUTCOME_BADGE = {
   in_progress: { cls: 'badge-blue', text: 'In progress' },
   completed: { cls: 'badge-green', text: 'Completed' },
-  rejected: { cls: 'badge-red', text: 'Rejected' }
+  rejected: { cls: 'badge-red', text: 'Rejected' },
+  withdrawn: { cls: 'badge-gray', text: 'Withdrawn' }
 }
 
 function SearchBox({ value, onChange, placeholder }) {
@@ -174,7 +176,7 @@ function TurnaroundView({ requests, onOpen }) {
             {/* Phones / tablets */}
             <ul className="divide-y divide-slate-100 lg:hidden">
               {filtered.map(({ r, tat }) => {
-                const cur = tat.stages.find((s) => s.state === 'current' || s.state === 'rejected')
+                const cur = tat.stages.find((s) => s.state === 'current' || s.state === 'rejected' || s.state === 'withdrawn')
                 return (
                   <li key={r.id}>
                     <button type="button" onClick={() => onOpen(r.id)} className="block w-full px-4 py-4 text-left hover:bg-slate-50">
@@ -184,7 +186,7 @@ function TurnaroundView({ requests, onOpen }) {
                       </div>
                       <p className="mt-1 text-sm text-slate-600">{r.requester_name} · {formatDate(r.created_at)}</p>
                       <p className="mt-1 text-sm text-slate-900">
-                        {tat.outcome === 'completed' ? 'Turnaround' : tat.outcome === 'rejected' ? 'Until rejection' : 'Open for'}{' '}
+                        {tat.outcome === 'completed' ? 'Turnaround' : tat.outcome === 'rejected' ? 'Until rejection' : tat.outcome === 'withdrawn' ? 'Until withdrawal' : 'Open for'}{' '}
                         <strong className="font-semibold">{formatSpan(tat.totalMs)}</strong>
                         {cur && tat.outcome === 'in_progress' && <span className="text-slate-500"> · now at {cur.label.toLowerCase()} ({formatSpan(cur.ms)})</span>}
                       </p>
