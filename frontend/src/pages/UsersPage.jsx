@@ -5,7 +5,7 @@ import { useAuth, errorText } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import LoadingSkeleton from '../components/LoadingSkeleton'
 import EmptyState from '../components/EmptyState'
-import { ROLES, roleLabel, canManageUsers } from '../lib/workflow'
+import { ROLES, roleLabel, canManageUsers, canManageDrivers } from '../lib/workflow'
 import { driverEmail, isDriverEmail, formatPhone, normalizePhone } from '../lib/phone'
 
 const EMPTY = { name: '', email: '', phone: '', role: 'requesting_officer', department: '', staff_id: '', password: '' }
@@ -43,10 +43,10 @@ function PasswordField({ value, onChange, required, label = 'Temporary password'
   )
 }
 
-function UserDialog({ initial, onClose, onSaved, openMode }) {
+function UserDialog({ initial, onClose, onSaved, openMode, driversOnly }) {
   const toast = useToast()
   const editing = !!initial?.id
-  const [form, setForm] = useState(initial?.id ? { ...EMPTY, ...initial } : EMPTY)
+  const [form, setForm] = useState(initial?.id ? { ...EMPTY, ...initial } : driversOnly ? { ...EMPTY, role: 'driver', department: 'Transport' } : EMPTY)
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
@@ -112,7 +112,7 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="user-dialog-title" className="section-title">{editing ? 'Edit user' : 'Add user'}</h2>
+          <h2 id="user-dialog-title" className="section-title">{driversOnly ? (editing ? 'Edit driver' : 'Add driver') : editing ? 'Edit user' : 'Add user'}</h2>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
             <X className="h-5 w-5" />
           </button>
@@ -122,12 +122,14 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
             <label className="label" htmlFor="u-name">Full name</label>
             <input id="u-name" className="input-field" value={form.name} onChange={set('name')} required autoFocus />
           </div>
-          <div>
-            <label className="label" htmlFor="u-role">Role</label>
-            <select id="u-role" className="input-field" value={form.role} onChange={set('role')}>
-              {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
-          </div>
+          {!driversOnly && (
+            <div>
+              <label className="label" htmlFor="u-role">Role</label>
+              <select id="u-role" className="input-field" value={form.role} onChange={set('role')}>
+                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </select>
+            </div>
+          )}
           {isDriverRole ? (
             <div>
               <label className="label" htmlFor="u-phone">Phone number</label>
@@ -176,7 +178,7 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
           )}
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
             <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-            <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Saving…' : editing ? 'Save changes' : 'Add user'}</button>
+            <button type="submit" disabled={busy} className="btn-primary">{busy ? 'Saving…' : editing ? 'Save changes' : driversOnly ? 'Add driver' : 'Add user'}</button>
           </div>
         </form>
       </div>
@@ -184,7 +186,7 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
   )
 }
 
-export default function UsersPage() {
+export default function UsersPage({ driversOnly = false }) {
   const { user, mode, reloadStaff } = useAuth()
   const toast = useToast()
   const [users, setUsers] = useState([])
@@ -192,11 +194,13 @@ export default function UsersPage() {
   const [search, setSearch] = useState('')
   const [dialog, setDialog] = useState(null) // null | {} (add) | user (edit)
   const openMode = mode === 'open'
+  const allowed = driversOnly ? canManageDrivers(user) : canManageUsers(user)
 
   const load = async () => {
     try {
       const res = await api.get('/users')
-      setUsers(res.data?.data || [])
+      const all = res.data?.data || []
+      setUsers(driversOnly ? all.filter((u) => u.role === 'driver') : all)
     } catch (err) {
       toast.error(errorText(err, 'Could not load users.'))
     } finally {
@@ -204,13 +208,13 @@ export default function UsersPage() {
     }
   }
 
-  useEffect(() => { if (canManageUsers(user)) load(); else setLoading(false) }, [user?.id])
+  useEffect(() => { if (allowed) load(); else setLoading(false) }, [user?.id, driversOnly])
 
-  if (!canManageUsers(user)) {
+  if (!allowed) {
     return (
       <div className="card text-center">
         <ShieldAlert className="mx-auto h-6 w-6 text-slate-400" aria-hidden="true" />
-        <p className="mt-2 text-sm text-slate-600">Only administrators can manage users.</p>
+        <p className="mt-2 text-sm text-slate-600">{driversOnly ? 'Only Transport staff and administrators can manage drivers.' : 'Only administrators can manage users.'}</p>
       </div>
     )
   }
@@ -232,17 +236,21 @@ export default function UsersPage() {
   }
 
   const q = search.trim().toLowerCase()
-  const filtered = users.filter((u) => !q || [u.name, u.email, u.department, u.staff_id, roleLabel(u.role)].join(' ').toLowerCase().includes(q))
+  const filtered = users.filter((u) => !q || [u.name, u.email, u.phone, u.department, u.staff_id, roleLabel(u.role)].join(' ').toLowerCase().includes(q))
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="page-title">Users</h1>
-          <p className="page-subtitle">{users.length} staff profile{users.length === 1 ? '' : 's'}. Roles decide what each person can approve.</p>
+          <h1 className="page-title">{driversOnly ? 'Drivers' : 'Users'}</h1>
+          <p className="page-subtitle">
+            {driversOnly
+              ? `${users.length} driver${users.length === 1 ? '' : 's'}. Drivers sign in with their phone number, see only the trips assigned to them, and start a trip with the requester’s movement code.`
+              : `${users.length} staff profile${users.length === 1 ? '' : 's'}. Roles decide what each person can approve.`}
+          </p>
         </div>
         <button type="button" onClick={() => setDialog({})} className="btn-primary self-start">
-          <Plus className="h-4 w-4" aria-hidden="true" /> Add user
+          <Plus className="h-4 w-4" aria-hidden="true" /> {driversOnly ? 'Add driver' : 'Add user'}
         </button>
       </div>
 
@@ -250,13 +258,13 @@ export default function UsersPage() {
         <div className="border-b border-slate-200 p-4">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, email, role, department…" className="input-field pl-9" aria-label="Search users" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={driversOnly ? 'Search by name, phone or staff ID…' : 'Search by name, email, role, department…'} className="input-field pl-9" aria-label="Search users" />
           </div>
         </div>
         {loading ? (
           <LoadingSkeleton rows={6} />
         ) : filtered.length === 0 ? (
-          <EmptyState icon={UsersIcon} title="No users found" />
+          <EmptyState icon={UsersIcon} title={driversOnly ? (q ? 'No drivers found' : 'No drivers yet') : 'No users found'} description={driversOnly && !q ? 'Add a driver so you can assign them to trips.' : undefined} />
         ) : (
           <ul className="divide-y divide-slate-100">
             {filtered.map((u) => (
@@ -268,14 +276,14 @@ export default function UsersPage() {
                   <p className="truncate text-sm font-medium text-slate-900">
                     {u.name}{String(u.id) === String(user?.id) && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}
                   </p>
-                  <p className="truncate text-xs text-slate-500"><span className="sm:hidden">{roleLabel(u.role)} · </span>{[u.role === 'driver' || isDriverEmail(u.email) ? formatPhone(u.phone || u.email.split('@')[0]) : u.email, u.department, u.staff_id].filter(Boolean).join(' · ')}</p>
+                  <p className="truncate text-xs text-slate-500">{!driversOnly && <span className="sm:hidden">{roleLabel(u.role)} · </span>}{[u.role === 'driver' || isDriverEmail(u.email) ? formatPhone(u.phone || u.email.split('@')[0]) : u.email, u.department, u.staff_id].filter(Boolean).join(' · ')}</p>
                 </div>
                 {!openMode && (
                   <span className={`badge hidden md:inline-flex ${u.has_login ? 'badge-green' : 'badge-gray'}`} title={u.has_login ? 'Has a sign-in account' : 'Profile only: cannot sign in yet'}>
                     {u.has_login ? 'Can sign in' : 'No sign-in'}
                   </span>
                 )}
-                <span className="badge badge-gray hidden sm:inline-flex">{roleLabel(u.role)}</span>
+                {!driversOnly && <span className="badge badge-gray hidden sm:inline-flex">{roleLabel(u.role)}</span>}
                 <div className="flex shrink-0 gap-1">
                   <button type="button" onClick={() => setDialog(u)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Edit ${u.name}`}>
                     <Pencil className="h-4 w-4" />
@@ -292,7 +300,7 @@ export default function UsersPage() {
         )}
       </div>
 
-      {dialog && <UserDialog initial={dialog} openMode={openMode} onClose={() => setDialog(null)} onSaved={afterChange} />}
+      {dialog && <UserDialog initial={dialog} openMode={openMode} driversOnly={driversOnly} onClose={() => setDialog(null)} onSaved={afterChange} />}
     </div>
   )
 }

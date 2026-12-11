@@ -158,6 +158,7 @@ export default function App() {
         <Route path="/it-logistics/:id" element={<TransportDetailPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
+        <Route path="/drivers" element={<UsersPage driversOnly />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </Layout>

@@ -1007,9 +1007,21 @@ AS $$
      AND (p_ids IS NULL OR id = ANY (p_ids))
 $$;
 
+-- Who may create or reset a sign-in for a profile: administrators for anyone;
+-- Transport staff only for drivers (they onboard the drivers they dispatch).
+CREATE OR REPLACE FUNCTION private.can_manage_login(p_user_id BIGINT)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT private.app_role() = 'admin'
+      OR (private.app_role() IN ('transport_head', 'transport_officer')
+          AND EXISTS (SELECT 1 FROM public.users WHERE id = p_user_id AND role = 'driver'))
+$$;
+REVOKE ALL ON FUNCTION private.can_manage_login(BIGINT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.can_manage_login(BIGINT) TO authenticated;
+
 -- ---------------------------------------------------------------------------
--- RPC: admins create sign-in accounts that work immediately (no email
--- confirmation), e.g. for drivers who sign in with a username.
+-- RPC: create sign-in accounts that work immediately (no email
+-- confirmation), e.g. for drivers who sign in with a phone number.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_create_login(p_user_id BIGINT, p_password TEXT)
 RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -1022,8 +1034,8 @@ DECLARE
   v_vals TEXT := '';
   col TEXT;
 BEGIN
-  IF private.app_role() IS DISTINCT FROM 'admin' THEN
-    RAISE EXCEPTION 'Only administrators can create sign-in accounts.' USING ERRCODE = '42501';
+  IF NOT COALESCE(private.can_manage_login(p_user_id), false) THEN
+    RAISE EXCEPTION 'You can only create sign-in accounts for drivers.' USING ERRCODE = '42501';
   END IF;
   IF p_password IS NULL OR length(p_password) < 8 THEN
     RAISE EXCEPTION 'The password must be at least 8 characters.' USING ERRCODE = '22023';
@@ -1081,8 +1093,8 @@ RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_auth UUID;
 BEGIN
-  IF private.app_role() IS DISTINCT FROM 'admin' THEN
-    RAISE EXCEPTION 'Only administrators can reset passwords.' USING ERRCODE = '42501';
+  IF NOT COALESCE(private.can_manage_login(p_user_id), false) THEN
+    RAISE EXCEPTION 'You can only reset passwords for drivers.' USING ERRCODE = '42501';
   END IF;
   IF p_password IS NULL OR length(p_password) < 8 THEN
     RAISE EXCEPTION 'The password must be at least 8 characters.' USING ERRCODE = '22023';
@@ -1152,6 +1164,15 @@ CREATE POLICY users_admin_update ON public.users FOR UPDATE TO authenticated
   WITH CHECK ((SELECT private.app_role()) = 'admin');
 CREATE POLICY users_admin_delete ON public.users FOR DELETE TO authenticated
   USING ((SELECT private.app_role()) = 'admin' AND id <> (SELECT private.app_user_id()));
+-- Transport staff onboard drivers, and only drivers: they cannot touch any
+-- other profile or turn a driver into another role.
+CREATE POLICY users_transport_insert ON public.users FOR INSERT TO authenticated
+  WITH CHECK ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver');
+CREATE POLICY users_transport_update ON public.users FOR UPDATE TO authenticated
+  USING ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver')
+  WITH CHECK ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver');
+CREATE POLICY users_transport_delete ON public.users FOR DELETE TO authenticated
+  USING ((SELECT private.app_role()) IN ('transport_head', 'transport_officer') AND role = 'driver');
 
 -- ---- movement_requests ----
 CREATE POLICY requests_select ON public.movement_requests FOR SELECT TO authenticated

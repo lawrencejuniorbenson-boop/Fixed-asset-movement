@@ -31,6 +31,8 @@ export const isDriver = (u) => u?.role === 'driver'
 export const canCreateRequest = (u) => !!u && !isAuditor(u) && !isDriver(u)
 export const canSeeAudit = (u) => isAdmin(u) || isAuditor(u)
 export const canManageUsers = (u) => isAdmin(u)
+// Transport staff onboard the drivers they dispatch (and only drivers).
+export const canManageDrivers = (u) => isAdmin(u) || isTransport(u)
 
 // The movement lifecycle, in order.
 export const STAGES = [
