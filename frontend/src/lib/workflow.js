@@ -68,8 +68,8 @@ export function statusLabel(status, fulfillmentType) {
     case 'closed': return 'Closed'
     case 'rejected': return 'Rejected'
     // transport task statuses
-    case 'pending_assignment': return 'Needs assignment'
-    case 'officer_assigned': return 'Scheduled'
+    case 'pending_assignment': return 'To schedule'
+    case 'officer_assigned': return 'Awaiting pickup'
     case 'in_progress': return 'In transit'
     case 'completed': return 'Delivered'
     default: return (status || 'Unknown').replace(/_/g, ' ')
