@@ -864,26 +864,49 @@ CREATE TRIGGER movement_items_after_insert
   REFERENCING NEW TABLE AS new_items
   FOR EACH STATEMENT EXECUTE FUNCTION private.movement_items_after_insert();
 
--- A driver is assigned to (or moved off) a trip: tell the new driver.
+-- Keep the driver informed: assigned to a trip, removed from it, or its
+-- schedule (date / vehicle) changed while it is waiting for pickup.
 CREATE OR REPLACE FUNCTION private.transport_task_after_update()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
-DECLARE v_ref TEXT; v_from TEXT; v_to TEXT;
+DECLARE
+  v_ref TEXT; v_from TEXT; v_to TEXT;
+  v_when TEXT := COALESCE(' on ' || to_char(NEW.scheduled_date, 'DD Mon YYYY'), '');
+  v_vehicle TEXT := NULLIF(concat_ws(' ', NEW.vehicle_details, NEW.vehicle_number), '');
 BEGIN
-  IF NEW.driver_id IS NOT NULL AND NEW.driver_id IS DISTINCT FROM OLD.driver_id THEN
-    SELECT reference_no, present_location, new_location INTO v_ref, v_from, v_to
-      FROM public.movement_requests WHERE id = NEW.movement_request_id;
-    PERFORM private.notify(NEW.movement_request_id, 'trip_assigned',
-      'New trip: ' || v_ref,
-      'From ' || COALESCE(v_from, '-') || ' to ' || COALESCE(v_to, '-') || COALESCE(' on ' || to_char(NEW.scheduled_date, 'DD Mon YYYY'), '') ||
-      '. Ask the requester for the movement code when you collect the items.',
+  SELECT reference_no, present_location, new_location INTO v_ref, v_from, v_to
+    FROM public.movement_requests WHERE id = NEW.movement_request_id;
+
+  IF NEW.driver_id IS DISTINCT FROM OLD.driver_id THEN
+    IF NEW.driver_id IS NOT NULL THEN
+      PERFORM private.notify(NEW.movement_request_id, 'trip_assigned',
+        'New trip: ' || v_ref,
+        'From ' || COALESCE(v_from, '-') || ' to ' || COALESCE(v_to, '-') || v_when
+          || COALESCE(' with ' || v_vehicle, '')
+          || '. Ask the requester for the movement code when you collect the items.',
+        '{}', ARRAY[NEW.driver_id]);
+    END IF;
+    IF OLD.driver_id IS NOT NULL THEN
+      PERFORM private.notify(NEW.movement_request_id, 'trip_unassigned',
+        'Removed from trip ' || v_ref,
+        'You are no longer the driver for the move from ' || COALESCE(v_from, '-') || ' to ' || COALESCE(v_to, '-') || '.',
+        '{}', ARRAY[OLD.driver_id]);
+    END IF;
+  ELSIF NEW.driver_id IS NOT NULL AND NEW.status = 'officer_assigned'
+        AND (NEW.scheduled_date IS DISTINCT FROM OLD.scheduled_date
+             OR NEW.vehicle_details IS DISTINCT FROM OLD.vehicle_details
+             OR NEW.vehicle_number IS DISTINCT FROM OLD.vehicle_number) THEN
+    PERFORM private.notify(NEW.movement_request_id, 'trip_updated',
+      'Trip ' || v_ref || ' changed',
+      'Now' || v_when || COALESCE(' with ' || v_vehicle, '')
+        || ', from ' || COALESCE(v_from, '-') || ' to ' || COALESCE(v_to, '-') || '.',
       '{}', ARRAY[NEW.driver_id]);
   END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS transport_task_after_update ON public.transport_tasks;
 CREATE TRIGGER transport_task_after_update
-  AFTER UPDATE OF driver_id ON public.transport_tasks
+  AFTER UPDATE ON public.transport_tasks
   FOR EACH ROW EXECUTE FUNCTION private.transport_task_after_update();
 
 -- ---------------------------------------------------------------------------
