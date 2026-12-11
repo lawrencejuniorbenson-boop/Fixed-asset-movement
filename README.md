@@ -101,6 +101,14 @@ For client demonstrations the app uses a single sign-in: one administrator who c
 
 The admin can approve every stage, assign themselves to a move, and close requests, so one person can demonstrate the full flow. Other staff can be added on the **Users** page as profiles (for names, roles and assignments); in this demo version they do not sign in.
 
+## 🚚 Movement code, drivers and notifications
+
+- **Movement code:** every request gets a 6-digit code, shown only to the requester (and admins) on the request page.
+- **Drivers:** an admin adds a driver on *Users* with role **Driver**, a **phone number** and a password. The driver signs in with that phone number (`024 123 4567`, `0241234567` and `+233 24 123 4567` all work).
+- **Starting a trip:** the transport officer schedules the move and picks the driver. When collecting the items, the driver asks the requester for the code and enters it under *My trips*. The trip starts ("on route") and the transport officer, the requester, the department head, the AMA pool and admins are notified. Without a driver account, the transport officer enters the code. 5 wrong codes lock entry for 15 minutes.
+- **Late items:** the requester can add items until pickup. Items added after approval are marked "added after approval" on screen, in the PDF and in the audit trail, and the AMA pool, the transport/IT officers and the driver are notified.
+- **Notifications** appear under the bell icon (checked every 30 seconds).
+
 ## 👥 Access modes
 
 The database decides how people get in (`private.settings`, key `access_mode`):

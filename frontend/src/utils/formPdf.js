@@ -108,7 +108,8 @@ export async function downloadMovementFormPdf(request, generatedBy) {
 
   // ── Asset schedule ────────────────────────────────────────────────────────
   const items = [...(r.items || [])]
-  const rows = items.map((it, i) => [String(it.item_no || i + 1), clean(it.name_of_asset).toUpperCase(), clean(it.asset_code)])
+  const lateItems = items.filter((it) => it.added_after_approval)
+  const rows = items.map((it, i) => [String(it.item_no || i + 1), clean(it.name_of_asset).toUpperCase() + (it.added_after_approval ? ' *' : ''), clean(it.asset_code)])
   while (rows.length < 10) rows.push([String(rows.length + 1), '', ''])
   autoTable(doc, {
     startY: y + 2,
@@ -121,6 +122,17 @@ export async function downloadMovementFormPdf(request, generatedBy) {
     columnStyles: { 0: { cellWidth: 14, halign: 'center' }, 2: { cellWidth: 55, font: 'courier' } }
   })
   y = doc.lastAutoTable.finalY + 6
+  if (lateItems.length) {
+    doc.setFont('helvetica', 'italic')
+    doc.setFontSize(7.8)
+    doc.setTextColor(150, 100, 10)
+    const note = '* Added after approval: ' + lateItems.map((it) =>
+      `${clean(it.name_of_asset)} (${clean(formatDateTime(it.created_at))}${it.added_by_name ? `, by ${clean(it.added_by_name)}` : ''})`).join('; ') +
+      '. Not part of the approved list.'
+    const lines = doc.splitTextToSize(note, W - 2 * M)
+    doc.text(lines, M, y - 2)
+    y += lines.length * 3.4
+  }
 
   // ── Approvals ─────────────────────────────────────────────────────────────
   const section = (title) => {

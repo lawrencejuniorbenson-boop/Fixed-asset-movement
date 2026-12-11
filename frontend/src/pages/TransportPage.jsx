@@ -18,6 +18,7 @@ const TABS = [
 export default function TransportPage() {
   const { user } = useAuth()
   const location = useLocation()
+  const tripsView = location.pathname.startsWith('/trips') // a driver's own trips (Transport and IT)
   const isItView = location.pathname.startsWith('/it-logistics')
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -33,12 +34,12 @@ export default function TransportPage() {
       .then((res) => {
         if (cancelled) return
         const list = res.data?.data || []
-        setTasks(list.filter((t) => (isItView ? t.fulfillment_type === 'it' : t.fulfillment_type !== 'it')))
+        setTasks(tripsView ? list : list.filter((t) => (isItView ? t.fulfillment_type === 'it' : t.fulfillment_type !== 'it')))
       })
       .catch((err) => { if (!cancelled) setError(errorText(err, 'Could not load moves.')) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [isItView, user?.id])
+  }, [isItView, tripsView, user?.id])
 
   const q = search.trim().toLowerCase()
   const current = TABS.find((t) => t.key === tab)
@@ -52,9 +53,11 @@ export default function TransportPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="page-title">{isItView ? 'IT' : 'Transport'}</h1>
+        <h1 className="page-title">{tripsView ? 'My trips' : isItView ? 'IT' : 'Transport'}</h1>
         <p className="page-subtitle">
-          Authorized movements for the {isItView ? 'IT' : 'Transport'} pool. Assign an officer, record the pickup, then confirm delivery.
+          {tripsView
+            ? 'Trips assigned to you. When you collect the items, ask the requester for the movement code and enter it to start the trip.'
+            : `Authorized movements for the ${isItView ? 'IT' : 'Transport'} pool. Schedule the move; the trip starts when the driver enters the requester's movement code.`}
         </p>
       </div>
 

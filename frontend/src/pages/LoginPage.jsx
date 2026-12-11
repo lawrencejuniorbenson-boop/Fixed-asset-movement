@@ -22,7 +22,7 @@ export default function LoginPage() {
       await login(email, password)
       navigate('/dashboard')
     } catch (err) {
-      setError(errorText(err, 'Invalid email or password.'))
+      setError(errorText(err, 'Invalid sign-in details.'))
     } finally {
       setBusy(false)
     }
@@ -48,8 +48,9 @@ export default function LoginPage() {
 
           <form onSubmit={submit} className="mt-5 space-y-4">
             <div>
-              <label className="label" htmlFor="email">Email</label>
-              <input id="email" type="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" autoFocus />
+              <label className="label" htmlFor="email">Email or phone number</label>
+              <input id="email" type="text" inputMode="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" autoFocus placeholder="name@company.com or 024 123 4567" />
+              <p className="hint">Drivers: use your phone number.</p>
             </div>
             <div>
               <label className="label" htmlFor="password">Password</label>

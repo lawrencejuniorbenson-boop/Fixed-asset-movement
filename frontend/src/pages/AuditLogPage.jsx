@@ -25,10 +25,12 @@ const ACTION_GROUP = {
   RELOCATION_COMPLETED_BY_TRANSPORT_POOL: 'Transport pool',
   IT_OFFICER_ASSIGNED: 'IT pool',
   IT_EQUIPMENT_PICKUP_STARTED: 'IT pool',
-  IT_RELOCATION_COMPLETED: 'IT pool'
+  IT_RELOCATION_COMPLETED: 'IT pool',
+  ITEMS_ADDED_AFTER_APPROVAL: 'Requester',
+  DRIVER_EN_ROUTE: 'Driver'
 }
 const groupOf = (e) => (e.action === 'REQUEST_REJECTED' ? 'Rejections' : ACTION_GROUP[e.action] || 'Other')
-const GROUPS = ['All', 'Requester', 'Department head', 'AMA pool', 'Transport pool', 'IT pool', 'Rejections']
+const GROUPS = ['All', 'Requester', 'Department head', 'AMA pool', 'Transport pool', 'IT pool', 'Driver', 'Rejections']
 
 const PERIODS = [
   { key: '30', label: 'Last 30 days', days: 30 },

@@ -12,8 +12,9 @@ import LoadingSkeleton from '../components/LoadingSkeleton'
 import { timeAgo } from '../lib/format'
 import {
   roleLabel, nextAction, canCreateRequest, isRequester, isTransport, isIt, isAdmin,
-  APPROVAL_STATUSES, MOVING_STATUSES, canWorkTask
+  APPROVAL_STATUSES, MOVING_STATUSES, canWorkTask, canStartTrip, isDriver
 } from '../lib/workflow'
+import TaskList from '../components/TaskList'
 
 function greeting() {
   const h = new Date().getHours()
@@ -94,7 +95,7 @@ function Pipeline({ requests, loading }) {
 
 const TASK_STEP = {
   pending_assignment: 'Schedule the move',
-  officer_assigned: 'Record the pickup',
+  officer_assigned: 'Enter the movement code',
   in_progress: 'Confirm delivery'
 }
 
@@ -116,7 +117,7 @@ export default function DashboardPage() {
       setLoadError('')
       try {
         const calls = [api.get('/requests'), api.get('/requests/draft')]
-        if (poolRole || isAdmin(user)) calls.push(api.get(isIt(user) ? '/it-logistics' : '/transport'))
+        if (poolRole || isAdmin(user) || isDriver(user)) calls.push(api.get(isIt(user) ? '/it-logistics' : '/transport'))
         const [reqRes, draftRes, taskRes] = await Promise.all(calls)
         if (cancelled) return
         setRequests(reqRes.data?.data || [])
@@ -146,7 +147,7 @@ export default function DashboardPage() {
   const requester = isRequester(user)
   const scope = requester ? requests : requests
   const actionable = requests.filter((r) => nextAction(r, user))
-  const openTasks = tasks.filter((t) => t.status !== 'completed' && canWorkTask(t, user))
+  const openTasks = tasks.filter((t) => t.status !== 'completed' && (canWorkTask(t, user) || canStartTrip(t, user)))
 
   // Requests and moves that need this person, shown in one table.
   const todo = [
@@ -168,6 +169,38 @@ export default function DashboardPage() {
     moving: scope.filter((r) => MOVING_STATUSES.includes(r.status)).length,
     done: scope.filter((r) => ['transport_completed', 'closed'].includes(r.status)).length,
     rejected: scope.filter((r) => r.status === 'rejected').length
+  }
+
+  if (isDriver(user)) {
+    const active = tasks.filter((t) => t.status === 'officer_assigned' || t.status === 'in_progress')
+    const done = tasks.filter((t) => t.status === 'completed')
+    return (
+      <div className="space-y-6">
+        <div className="rounded-2xl bg-gradient-to-br from-navy-950 via-navy-900 to-blue-900 p-6 text-white shadow-card">
+          <p className="text-sm text-blue-200">{greeting()},</p>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{user?.name}</h1>
+          <p className="mt-2 max-w-xl text-sm text-blue-100/85">
+            When you collect items, ask the requester for their 6-digit movement code and enter it on the trip. That starts the trip and alerts the transport officer.
+          </p>
+        </div>
+        {loadError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{loadError}</p>}
+        <section className="card-flat overflow-hidden" aria-labelledby="trips-title">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h2 id="trips-title" className="section-title">My trips</h2>
+            <p className="text-xs text-slate-500">Scheduled and on route</p>
+          </div>
+          {loading ? <LoadingSkeleton rows={2} /> : <TaskList tasks={active} empty="No trips assigned to you right now." />}
+        </section>
+        {done.length > 0 && (
+          <section className="card-flat overflow-hidden" aria-labelledby="done-title">
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h2 id="done-title" className="section-title">Completed trips</h2>
+            </div>
+            <TaskList tasks={done.slice(0, 10)} />
+          </section>
+        )}
+      </div>
+    )
   }
 
   return (

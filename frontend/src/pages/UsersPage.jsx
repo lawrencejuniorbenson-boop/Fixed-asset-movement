@@ -6,8 +6,9 @@ import { useToast } from '../context/ToastContext'
 import LoadingSkeleton from '../components/LoadingSkeleton'
 import EmptyState from '../components/EmptyState'
 import { ROLES, roleLabel, canManageUsers } from '../lib/workflow'
+import { driverEmail, isDriverEmail, formatPhone, normalizePhone } from '../lib/phone'
 
-const EMPTY = { name: '', email: '', role: 'requesting_officer', department: '', staff_id: '', password: '' }
+const EMPTY = { name: '', email: '', phone: '', role: 'requesting_officer', department: '', staff_id: '', password: '' }
 
 const LOGIN_MESSAGE = {
   active: (n) => `${n} can sign in now with the password you set.`,
@@ -20,7 +21,7 @@ function PasswordField({ value, onChange, required, label = 'Temporary password'
   return (
     <div>
       <label className="label" htmlFor="u-password">
-        {label} {!required && <span className="font-normal text-slate-400">(leave blank for a profile only)</span>}
+        {label} {!required && <span className="font-normal text-slate-400">(optional)</span>}
       </label>
       <div className="relative">
         <input
@@ -55,8 +56,18 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  const isDriverRole = form.role === 'driver'
+
   const submit = async (e) => {
     e.preventDefault()
+    if (!editing && isDriverRole && normalizePhone(form.phone).length < 9) {
+      toast.error('Enter the driver’s phone number. They will use it to sign in.')
+      return
+    }
+    if (!editing && isDriverRole && !openMode && !form.password) {
+      toast.error('Set a password so the driver can sign in.')
+      return
+    }
     setBusy(true)
     try {
       if (editing) {
@@ -64,15 +75,23 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
         if (!openMode && !initial.has_login && form.password) {
           const res = await api.post(`/users/${initial.id}/login`, form)
           toast.success(LOGIN_MESSAGE[res.data?.data?.status]?.(form.name, form.email) || `${form.name} updated.`)
+        } else if (!openMode && initial.has_login && form.password) {
+          await api.post(`/users/${initial.id}/password`, { password: form.password })
+          toast.success(`${form.name} updated and the password was reset.`)
         } else {
           toast.success(`${form.name} updated.`)
         }
       } else {
-        const res = await api.post('/users', openMode ? { ...form, password: '' } : form)
+        const payload = isDriverRole
+          ? { ...form, email: driverEmail(form.phone), phone: normalizePhone(form.phone), department: form.department || 'Transport' }
+          : form
+        const res = await api.post('/users', openMode ? { ...payload, password: '' } : payload)
         const login = res.data?.data?.login
         toast.success(openMode
           ? `${form.name} added. They can now be chosen under “Acting as”.`
-          : login ? LOGIN_MESSAGE[login](form.name, form.email.trim().toLowerCase()) : `${form.name} added as a profile (no sign-in account).`)
+          : isDriverRole && login
+            ? `${form.name} added. They sign in with phone number ${formatPhone(form.phone)} and the password you set.`
+            : login ? LOGIN_MESSAGE[login](form.name, form.email.trim().toLowerCase()) : `${form.name} added as a profile (no sign-in account).`)
       }
       await onSaved()
       onClose()
@@ -104,16 +123,24 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
             <input id="u-name" className="input-field" value={form.name} onChange={set('name')} required autoFocus />
           </div>
           <div>
-            <label className="label" htmlFor="u-email">Work email</label>
-            <input id="u-email" type="email" className="input-field" value={form.email} onChange={set('email')} required disabled={editing} />
-            {editing && <p className="hint">Email can't be changed here.</p>}
-          </div>
-          <div>
             <label className="label" htmlFor="u-role">Role</label>
             <select id="u-role" className="input-field" value={form.role} onChange={set('role')}>
               {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </div>
+          {isDriverRole ? (
+            <div>
+              <label className="label" htmlFor="u-phone">Phone number</label>
+              <input id="u-phone" type="tel" inputMode="tel" className="input-field" value={editing ? formatPhone(initial.phone || (initial.email || '').split('@')[0]) : form.phone} onChange={set('phone')} required={!editing} disabled={editing} placeholder="e.g. 024 123 4567" autoComplete="off" />
+              <p className="hint">{editing ? 'The phone number can’t be changed here.' : 'The driver signs in with this number.'}</p>
+            </div>
+          ) : (
+            <div>
+              <label className="label" htmlFor="u-email">Work email</label>
+              <input id="u-email" type="email" className="input-field" value={form.email} onChange={set('email')} required disabled={editing} />
+              {editing && <p className="hint">Email can't be changed here.</p>}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label" htmlFor="u-dept">Department</label>
@@ -125,13 +152,16 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
             </div>
           </div>
           {!openMode && !editing && (
-            <PasswordField value={form.password} onChange={set('password')} required={false} />
+            <PasswordField value={form.password} onChange={set('password')} required={isDriverRole} label={isDriverRole ? 'Password' : 'Temporary password'} />
           )}
           {!openMode && editing && (
             initial.has_login ? (
-              <p className="flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-                <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" /> This person has a sign-in account. Change passwords in Supabase (Authentication → Users).
-              </p>
+              <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
+                <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+                  <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" /> Can sign in
+                </p>
+                <PasswordField value={form.password} onChange={set('password')} required={false} label="Reset password" />
+              </div>
             ) : (
               <div className="space-y-2 rounded-lg border border-slate-200 p-3">
                 <p className="text-sm font-medium text-navy-900">No sign-in account yet</p>
@@ -141,7 +171,7 @@ function UserDialog({ initial, onClose, onSaved, openMode }) {
           )}
           {!openMode && (
             <p className="text-xs text-slate-500">
-              New sign-in accounts appear in Supabase under Authentication → Users. If “Confirm email” is on in Supabase, the person must click the link in their email before they can sign in.
+              Sign-in accounts appear in Supabase under Authentication → Users and work immediately.
             </p>
           )}
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
@@ -238,7 +268,7 @@ export default function UsersPage() {
                   <p className="truncate text-sm font-medium text-slate-900">
                     {u.name}{String(u.id) === String(user?.id) && <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>}
                   </p>
-                  <p className="truncate text-xs text-slate-500"><span className="sm:hidden">{roleLabel(u.role)} · </span>{[u.email, u.department, u.staff_id].filter(Boolean).join(' · ')}</p>
+                  <p className="truncate text-xs text-slate-500"><span className="sm:hidden">{roleLabel(u.role)} · </span>{[u.role === 'driver' || isDriverEmail(u.email) ? formatPhone(u.phone || u.email.split('@')[0]) : u.email, u.department, u.staff_id].filter(Boolean).join(' · ')}</p>
                 </div>
                 {!openMode && (
                   <span className={`badge hidden md:inline-flex ${u.has_login ? 'badge-green' : 'badge-gray'}`} title={u.has_login ? 'Has a sign-in account' : 'Profile only: cannot sign in yet'}>

@@ -12,6 +12,7 @@ export const ROLES = [
   { value: 'transport_officer', label: 'Transport Officer', short: 'Transport Officer' },
   { value: 'it_head', label: 'IT Head', short: 'IT Head' },
   { value: 'it_officer', label: 'IT Officer', short: 'IT Officer' },
+  { value: 'driver', label: 'Driver', short: 'Driver' },
   { value: 'auditor', label: 'Internal Auditor', short: 'Auditor' },
   { value: 'admin', label: 'Administrator', short: 'Admin' }
 ]
@@ -25,8 +26,9 @@ export const isDeptHead = (u) => u?.role === 'department_head'
 export const isAma = (u) => u?.role === 'ama_officer' || u?.role === 'ama_head'
 export const isTransport = (u) => u?.role === 'transport_head' || u?.role === 'transport_officer'
 export const isIt = (u) => u?.role === 'it_head' || u?.role === 'it_officer'
+export const isDriver = (u) => u?.role === 'driver'
 
-export const canCreateRequest = (u) => !!u && !isAuditor(u)
+export const canCreateRequest = (u) => !!u && !isAuditor(u) && !isDriver(u)
 export const canSeeAudit = (u) => isAdmin(u) || isAuditor(u)
 export const canManageUsers = (u) => isAdmin(u)
 
@@ -126,11 +128,25 @@ export function canReject(request, u) {
   return false
 }
 
-// Transport / IT task actions
+// Transport / IT task actions (scheduling, delivery)
 export function canWorkTask(task, u) {
   if (!task || !u) return false
   if (isAdmin(u)) return true
   return task.fulfillment_type === 'it' ? isIt(u) : isTransport(u)
+}
+
+// Who may enter the requester's movement code to start the trip.
+export function canStartTrip(task, u) {
+  if (!task || !u || task.status !== 'officer_assigned') return false
+  if (isDriver(u)) return String(task.driver_id) === String(u.id)
+  return canWorkTask(task, u)
+}
+
+// Requester (or admin) may add items until the assets are picked up.
+export const ADD_ITEM_STATUSES = ['pending_head', 'head_approved', 'ama_officer_approved', 'fully_approved']
+export function canAddItems(request, u) {
+  if (!request || !u || !ADD_ITEM_STATUSES.includes(request.status)) return false
+  return isAdmin(u) || String(request.requesting_officer_id) === String(u.id)
 }
 
 export function needsMyAction(request, u) {

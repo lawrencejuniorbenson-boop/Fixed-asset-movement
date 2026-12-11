@@ -151,6 +151,7 @@ export default function App() {
         <Route path="/requests/new" element={<NewRequestPage />} />
         <Route path="/requests" element={<RequestsPage />} />
         <Route path="/requests/:id" element={<RequestDetailPage />} />
+        <Route path="/trips" element={<TransportPage />} />
         <Route path="/transport" element={<TransportPage />} />
         <Route path="/transport/:id" element={<TransportDetailPage />} />
         <Route path="/it-logistics" element={<TransportPage />} />
